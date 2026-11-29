@@ -422,7 +422,7 @@ header {
         </div>
         <div class="status-row" onclick="toggleUrbanOnly()">
           <div class="layer-swatch" style="background:linear-gradient(90deg,#E6E600,#0070FF,#FFAA00);border-radius:2px"></div>
-          <span class="status-label" data-i18n="urbanonly">仅城轨及市域铁路</span>
+          <span class="status-label" data-i18n="urbanonly">隐藏国铁线路</span>
           <div class="tog" id="tog-urbanonly"></div>
         </div>
       </div>
@@ -551,7 +551,7 @@ const STRINGS = {
     'chip-pl': (n) => `${n} 规划`,
     'toggle-sidebar': '切换侧栏',
     linecolor: '线路配色',
-    urbanonly: '仅城轨及市域铁路',
+    urbanonly: '隐藏国铁线路',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
     op: '运营中', uc: '建设中 / 未使用', pl: '规划中', ab: '已停工',
@@ -593,26 +593,26 @@ const STRINGS = {
     'chip-pl': (n) => `${n} Planned`,
     'toggle-sidebar': 'Toggle Sidebar',
     linecolor: 'Line colors',
-    urbanonly: 'Metro & interurban only',
+    urbanonly: 'Exclude National Rail',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
     op: 'Operating', uc: 'Under Const. / Unused', pl: 'Planned', ab: 'Abandoned',
     layers: 'Layers',
     'lyr-lines':             'Urban Rail Lines',
     'lyr-stations':          'Urban Rail Stations',
-    'lyr-intercitylines':    'Metro-Area Lines',
-    'lyr-intercitystations': 'Metro-Area Stations',
+    'lyr-intercitylines':    'Regional Lines',
+    'lyr-intercitystations': 'Regional Line Stations',
     'lyr-natlines':          'National Rail Lines',
     'lyr-natstations':       'National Rail Stations',
     'info-source': 'Data Source', 'info-crs': 'CRS', 'info-copy': 'Copyright',
-    'tag-city': 'Urban', 'tag-nat': 'National', 'tag-int': 'Intercity',
+    'tag-city': 'Urban', 'tag-nat': 'National', 'tag-int': 'Regional',
     load0: 'Loading urban rail lines…',
     load1: (n) => `${n} urban lines, loading national rail…`,
-    load2: (n) => `${n} national lines, loading metro-area lines…`,
-    load3: (n) => `${n} metro-area lines, loading urban stations…`,
+    load2: (n) => `${n} national lines, loading Regional Lines…`,
+    load3: (n) => `${n} Regional Lines, loading urban stations…`,
     load4: (n) => `${n} urban stations, loading national stations…`,
-    load5: (n) => `${n} national stations, loading intercity stations…`,
-    loadDone: (a,b,c,d,e,f) => `✓ Done — Urban ${a} · National ${b} · Metro-area ${c} · Urban stn ${d} · National stn ${e} · Intercity stn ${f}`,
+    load5: (n) => `${n} national stations, loading Regional Line stations…`,
+    loadDone: (a,b,c,d,e,f) => `✓ Done — Urban ${a} · National ${b} · Regional Line ${c} · Urban stn ${d} · National stn ${e} · Regional Line stn ${f}`,
     loadErr: (m) => `⚠ Load failed — ${m}`,
     pk: {
       status:'Status', type:'Type', length:'Length', designspeed:'Design Speed',
@@ -624,7 +624,7 @@ const STRINGS = {
     svc: {
       'Metro Heavy Rail':'Heavy Metro (A/B)','Metro Express Heavy Rail':'Express Metro',
       'Metro Light Rail':'Light Metro','LRT':'Modern Tram','Streetcar':'Heritage Streetcar',
-      'BRT':'BRT','Interurban Rail':'Interurban Rail','APM':'Rubber-Tired Guided',
+      'BRT':'BRT','Interurban Rail':'Regional Line','APM':'Rubber-Tired Guided',
       '旅游轨道':'Tourism Rail',
       'National Rail':'National Rail','Regional Passenger Rail':'HSR / EMU',
     },
@@ -2317,7 +2317,36 @@ async function whyHidden(oid, layerKey) {
   return out;
 }
 
-Object.assign(window, { toggleLineColor, toggleUrbanOnly, toggleStatus, toggleLayer, setLang, toggleSidebar, whyHidden });
+// ── Diagnostics: auditTimeline() in the browser console ──
+// Lists urban / regional features that can never appear on the time slider (1990/1/1 → today), and why.
+async function auditTimeline() {
+  const now = Date.now(), start = TIME_START.getTime();
+  const rows = [];
+  for (const k of URBAN_LAYERS) {
+    const layer = L[k];
+    if (!layer.loaded) { console.warn(k, 'not loaded'); continue; }
+    const of = openField[k] || findField(layer, 'OpenDate');
+    const cf = closeField[k] || findField(layer, 'CloseDate');
+    const sf = consField[k];                                   // undefined for stations (no construction stage)
+    const fields = [layer.objectIdField, 'Name', 'Status', of, cf, sf].filter(Boolean);
+    const feats = await queryAll(layer, { outFields: fields });
+    for (const a of feats) {
+      const od = of ? toMs(a[of]) : null, cd = cf ? toMs(a[cf]) : null, cs = sf ? toMs(a[sf]) : null;
+      const from = od ?? cs ?? (cd != null ? start : null);   // first date it would show
+      let reason = null;
+      if (from == null)                       reason = 'no OpenDate, ConstructionStartDate or CloseDate';
+      else if (cd != null && cd <= start)     reason = 'closed before 1990/1/1';
+      else if (cd != null && from >= cd)      reason = 'CloseDate is on or before its start date';
+      else if (from > now)                    reason = 'starts in the future';
+      if (reason) rows.push({ layer: k, objectId: a[layer.objectIdField], name: a.Name, status: a.Status,
+                              OpenDate: of ? a[of] : '', ConstructionStartDate: sf ? a[sf] : '', CloseDate: cf ? a[cf] : '', reason });
+    }
+  }
+  if (rows.length) console.table(rows); else console.log('Every urban / regional feature appears on the slider at some date.');
+  return rows;
+}
+
+Object.assign(window, { toggleLineColor, toggleUrbanOnly, toggleStatus, toggleLayer, setLang, toggleSidebar, whyHidden, auditTimeline });
 
 view.when(loadAll, e => { setLoad(T('loadErr')(e.message)); console.error(e); });
 
