@@ -370,18 +370,44 @@ header {
 }
 
 /* ── Mobile ───────────────────────────────────────────────── */
+/* grab handle at the top of the mobile bottom sheet (hidden on desktop) */
+.sheet-handle { display: none; }
+
 @media (max-width: 640px) {
   header { padding: 0 10px; gap: 8px; height: 44px; }
   .logo { font-size: 11px; }
   .logo span { display: none; }
   .stat-chips { display: none; }
   .header-sep { display: none; }
-  .search-wrap { max-width: 160px; }
-  .sidebar { width: 200px; }
-  .sidebar.collapsed { width: 0; }
+  .search-wrap { max-width: none; min-width: 0; }
   .mobile-hidden { display: none !important; }
-  .coord-bar { font-size: 9px; padding: 3px 7px; bottom: 22px; }
-  .zoom-badge { font-size: 9px; padding: 3px 6px; bottom: 22px; }
+
+  /* Side panel becomes a bottom sheet over the map instead of squeezing it from the left */
+  .main { position: relative; }
+  .sidebar, .sidebar.collapsed {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 1500;
+    width: auto; max-height: 58vh; opacity: 1;
+    border-right: none; border-top: 1px solid var(--border2);
+    border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,0.55);
+    transition: transform 0.25s ease;
+  }
+  .sidebar { transform: translateY(0); }
+  .sidebar.collapsed { transform: translateY(105%); pointer-events: none; }
+  .sheet-handle {
+    display: block; flex-shrink: 0; height: 22px; cursor: pointer; position: relative;
+  }
+  .sheet-handle::after {
+    content: ''; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px;
+    margin-left: -20px; border-radius: 2px; background: var(--border2);
+  }
+  .sec { padding: 10px 16px; }
+  .status-row, .layer-row { padding: 8px 0; }            /* larger touch targets */
+  .svc-row { padding: 6px 0; }
+
+  .coord-bar { display: none; }                         /* no pointer coordinates on touch */
+  .zoom-badge { font-size: 9px; padding: 3px 6px; bottom: 22px; right: 8px; transform: none; }
+  .time-slider-wrap { bottom: 36px; width: calc(100% - 16px); }
+  .map-popup-content { max-width: calc(100vw - 32px) !important; min-width: 0; }
 }
 </style>
 </head>
@@ -409,6 +435,7 @@ header {
 
 <div class="main">
   <div class="sidebar" id="sidebar">
+    <div class="sheet-handle" onclick="toggleSidebar()" aria-label="Close panel"></div>
     <div class="loading-bar" id="loadingBar"></div>
     <div class="load-status" id="loadStatus">正在加载数据…</div>
 
@@ -427,7 +454,7 @@ header {
         </div>
       </div>
 
-      <div class="sec mobile-hidden">
+      <div class="sec">
         <div class="status-row" onclick="toggleStatus('运营中')">
           <div class="status-dot" style="background:rgba(79,195,161,0.3);border-color:var(--op)"></div>
           <span class="status-label" data-i18n="op">运营中</span>
@@ -454,7 +481,7 @@ header {
         </div>
       </div>
 
-      <div class="sec mobile-hidden">
+      <div class="sec">
         <div class="sec-title" data-i18n="layers">图层 Layers</div>
 
         <div class="layer-row" onclick="toggleLayer('lines')">
@@ -1107,11 +1134,11 @@ function rgba(hex, a = 1) {
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(a * 255)];
 }
 
-function stroke({ color, width, opacity = 1, dash = null, offset = 0, butt = false, name }) {
+function stroke({ color, width, opacity = 1, dash = null, dashPt = false, offset = 0, butt = false, name }) {
   const effects = [];
   if (dash) effects.push({
     type: 'CIMGeometricEffectDashes',
-    dashTemplate: dash.split(' ').map(v => Number(v) * PX),
+    dashTemplate: dash.trim().split(/\s+/).map(v => Number(v) * (dashPt ? 1 : PX)),
     lineDashEnding: 'NoConstraint',
   });
   if (offset) effects.push({
@@ -1166,20 +1193,22 @@ function cityLineSymbol(g, st) {
   const fb = SVC_COLOR[st] || '#4f8ef7';
   const w = cityLineWeight(st), dash = lineDash(g), op = lineOpacity(g);
   const layers = [stroke({ color: fb, width: w, opacity: op, dash, name: 'main' })];
-  if (dash) layers.push(stroke({ color: '#ffffff', width: w, opacity: 0.9, butt: true }));
+  if (dash && g !== '规划中') layers.push(stroke({ color: '#ffffff', width: w, opacity: 0.9, butt: true }));
   return cimLine(layers, useLineColor ? colorOverride(fb, op) : null);
 }
 
-function intercityLineSymbol(g, st, tn, ttn) {
+// Regional lines (same as the ArcGIS Online symbology): the wide coloured stroke is always solid;
+// the thin white centreline is solid ('solid') or dashed 5 5 pt ('dash') — see the cl code in renderIntercityLines
+function intercityLineSymbol(g, st, tn, ttn, cl) {
   const fb = SVC_COLOR[st] || '#a78bfa';
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };
   const { weight, offset } = trackStyle(p, 2.5);
   const { clWeight, clOffset } = centerlineStyle(p);
-  const dash = lineDash(g), op = lineOpacity(g);
+  const op = lineOpacity(g);
   const layers = [];
-  if (clWeight > 0) layers.push(stroke({ color: '#ffffff', width: clWeight, opacity: op, dash, offset: offset + clOffset }));
-  layers.push(stroke({ color: fb, width: weight, opacity: op, dash, offset, name: 'main' }));
-  if (dash) layers.push(stroke({ color: '#ffffff', width: weight, opacity: 0.9, offset, butt: true }));
+  if (clWeight > 0) layers.push(stroke({ color: '#ffffff', width: clWeight, opacity: op,
+    dash: cl === 'dash' ? '5 5' : null, dashPt: true, offset: offset + clOffset }));
+  layers.push(stroke({ color: fb, width: weight, opacity: op, offset, name: 'main' }));
   return cimLine(layers, useLineColor ? colorOverride(fb, op) : null);
 }
 
@@ -1195,7 +1224,7 @@ function natLineSymbol(g, st, tn, ttn, cl) {
                          dash: cl === 'dash' ? lineDash('建设中') : null, offset: offset + clOffset }));
   }
   layers.push(stroke({ color, width: weight, opacity: op, dash, offset }));
-  if (dash) layers.push(stroke({ color: '#ffffff', width: weight, opacity: 0.9, offset, butt: true }));
+  if (dash && g !== '规划中') layers.push(stroke({ color: '#ffffff', width: weight, opacity: 0.9, offset, butt: true }));
   return cimLine(layers);
 }
 
@@ -1228,17 +1257,39 @@ function toMs(v) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
 }
+// Time-slider rule (Exclude National Rail mode), T = slider date:
+//  Planned (规划中) features are never shown on the slider.
+//  WHEN it appears (dates): from OpenDate (or ConstructionStartDate, lines only) until CloseDate;
+//    no dates at all → always shown; only a CloseDate → shown until it closes;
+//    a line opening after today with no ConstructionStartDate → shown at the "today" stop
+//    at the "today" stop, Status 建设中 is always shown as under construction (any layer, dates or not)
+//  HOW it is drawn:
+//    if OpenDate is set:                 OpenDate > T → under construction, else → open
+//    else if ConstructionStartDate set:  under construction
+//    else:                               per Status (运营中 / 建设中 / 规划中 / 已停工; other statuses such as
+//                                        已停用 have no style: drawn as open while a CloseDate keeps them on the map)
+// Returns the style group, or null when hidden at the slider date.
 function statusAt(p, key) {
+  if (isHidden(p)) return null;
+  if (p.Status === '规划中') return null;                                          // planned: never shown on the slider
   const of = openField[key], cf = closeField[key], sf = consField[key];
   const cd = cf ? toMs(p[cf]) : null;
-  if (cd != null && cd <= timeT) return null;                                            // already closed
-  if (!of) return '运营中';                                                              // layer has no dates
-  const od = toMs(p[of]);
-  if (od != null && od <= timeT) return '运营中';                                       // open
-  const cs = sf ? toMs(p[sf]) : null;
-  if (cs != null && cs <= timeT) return '建设中';                                       // under construction
-  if (od == null && cs == null && cd != null) return '运营中';                          // closed later, opening date unknown
-  return null;                                                                           // not started yet
+  if (cd != null && cd <= timeT) return null;                                   // already closed
+  if (timeT >= sliderNow.getTime() && p.Status === '建设中') return '建设中';      // at "today": 建设中 always shows as under construction
+  const od = of ? toMs(p[of]) : null;
+  let cs = sf ? toMs(p[sf]) : null;
+  if (cs == null && sf && od != null && od > sliderNow.getTime()) cs = sliderNow.getTime();
+  let ds;                                                                        // date state
+  if (od != null && od <= timeT)               ds = '运营中';
+  else if (cs != null && cs <= timeT)          ds = '建设中';
+  else if (od == null && cs == null)           ds = cd != null ? '运营中' : 'nodate';
+  else return null;                                                              // not started yet
+  const csSet = sf ? toMs(p[sf]) != null : false;          // a real ConstructionStartDate (not the 'today' fill-in)
+  if (od != null) return od > timeT ? '建设中' : '运营中';
+  if (csSet)      return '建设中';
+  const sg = statusGroup(p.Status);
+  if (sg !== '其他') return sg;
+  return ds === 'nodate' ? null : '运营中';
 }
 function statusOrTimeArcade(key) {
   if (timeT == null) {
@@ -1248,16 +1299,32 @@ var g = eff();
 if (!Includes(VS, g)) { return null; }`;
   }
   const of = openField[key], cf = closeField[key], sf = consField[key];
-  let a = `var VSVC = ${arr(visSvcList())};\nvar T = Date(${timeT});\n`;
+  let a = `var VSVC = ${arr(visSvcList())};
+var T = Date(${timeT});
+var TODAY = Date(${sliderNow.getTime()});
+var st0 = $feature.Status;
+if (st0 == '远期规划' || st0 == '远景规划' || st0 == '规划中') { return null; }
+`;
   a += cf ? `var cd = toD($feature['${cf}']);\nif (!IsEmpty(cd) && cd <= T) { return null; }\n` : `var cd = null;\n`;
-  if (!of) return a + `var g = '运营中';`;
-  a += `var od = toD($feature['${of}']);\n`;
-  a += sf ? `var cs = toD($feature['${sf}']);\n` : `var cs = null;\n`;
-  a += `var g = null;\n`;
-  a += `if (!IsEmpty(od) && od <= T) { g = '运营中'; }\n`;
-  a += `else if (!IsEmpty(cs) && cs <= T) { g = '建设中'; }\n`;
-  a += `else if (IsEmpty(od) && IsEmpty(cs) && !IsEmpty(cd)) { g = '运营中'; }\n`;   // closed later, opening date unknown
-  return a + `if (IsEmpty(g)) { return null; }`;
+  a += of ? `var od = toD($feature['${of}']);\n` : `var od = null;\n`;
+  a += sf ? `var cs = toD($feature['${sf}']);\nif (IsEmpty(cs) && !IsEmpty(od) && od > TODAY) { cs = TODAY; }\n` : `var cs = null;\n`;
+  a += `var ds = null;
+if (T >= TODAY && st0 == '建设中') { ds = 'uc-today'; }
+else if (!IsEmpty(od) && od <= T) { ds = '运营中'; }
+else if (!IsEmpty(cs) && cs <= T) { ds = '建设中'; }
+else if (IsEmpty(od) && IsEmpty(cs)) { ds = IIf(IsEmpty(cd), 'nodate', '运营中'); }
+if (IsEmpty(ds)) { return null; }
+var g = null;
+if (ds == 'uc-today') { g = '建设中'; }
+else if (!IsEmpty(od)) { g = IIf(od > T, '建设中', '运营中'); }
+else if (!IsEmpty(cs)) { g = '建设中'; }
+else {
+  var sg = grp(st0);
+  if (sg != '其他') { g = sg; }
+  else if (ds != 'nodate') { g = '运营中'; }
+}
+if (IsEmpty(g)) { return null; }`;
+  return a;
 }
 let useLineColor = false;
 
@@ -1267,7 +1334,8 @@ const visNatCats  = () => Object.keys(visNatService).filter(c => visNatService[c
 
 // Metadata pulled from the service at start-up (distinct value combos used to build renderers)
 const meta = { cityTypes: null, icCombos: null, natCombos: null };
-let natHasTTN = false;   // whether the national-rail layer has a TotalTrackNumber field
+let natHasTTN = false;
+let icIUField;           // regional lines: OpenInterurbandate field name, if present   // whether the national-rail layer has a TotalTrackNumber field
 const ready = { lines: false, natlines: false, intercitylines: false, stations: false, natstations: false, intercitystations: false };
 
 // ═════════════════════════════════════════════════════════
@@ -1367,15 +1435,24 @@ return g + '|' + sv(st);`;
 
 function renderIntercityLines() {
   if (!meta.icCombos) return;
+  // Centreline, as the ArcGIS Online Arcade: OpenInterurbandate after now → dashed;
+  // else 运营中 → solid; else dashed. "Now" is the slider date while the time slider is on.
+  // (远期规划 "4 6" / 远景规划 "1 10000" never apply here: those statuses are not drawn in this map.)
+  const iu = icIUField;
   const expr = `${ARC_BASE}
 ${statusOrTimeArcade('intercitylines')}
-return g + '|' + sv($feature.ServiceType) + '|' + sv($feature.TrackNumber) + '|' + sv($feature.TotalTrackNumber);`;
+var NOWD = ${timeT == null ? 'Now()' : `Date(${timeT})`};
+var oiu = ${iu ? `toD($feature['${iu}'])` : 'null'};
+var clc = 'dash';
+if (!IsEmpty(oiu) && oiu > NOWD) { clc = 'dash'; }
+else if (g == '运营中') { clc = 'solid'; }
+return g + '|' + sv($feature.ServiceType) + '|' + sv($feature.TrackNumber) + '|' + sv($feature.TotalTrackNumber) + '|' + clc;`;
   const seen = new Set(), infos = [];
-  for (const g of GROUPS) for (const c of meta.icCombos) {
-    const key = `${g}|${sv(c.ServiceType)}|${sv(c.TrackNumber)}|${sv(c.TotalTrackNumber)}`;
+  for (const g of GROUPS) for (const c of meta.icCombos) for (const cl of ['solid', 'dash']) {
+    const key = `${g}|${sv(c.ServiceType)}|${sv(c.TrackNumber)}|${sv(c.TotalTrackNumber)}|${cl}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    infos.push({ value: key, symbol: intercityLineSymbol(g, c.ServiceType, c.TrackNumber, c.TotalTrackNumber) });
+    infos.push({ value: key, symbol: intercityLineSymbol(g, c.ServiceType, c.TrackNumber, c.TotalTrackNumber, cl) });
   }
   L.intercitylines.renderer = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos };
 }
@@ -1772,7 +1849,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMapPopu
   .forEach(ev => popupEl.addEventListener(ev, e => e.stopPropagation()));
 popupEl.addEventListener('pointerenter', () => { tipEl.style.display = 'none'; view.container.style.cursor = ''; });
 
+const isMobile = () => window.matchMedia('(max-width: 640px)').matches;
 view.on('click', async e => {
+  const sb = document.getElementById('sidebar');
+  if (isMobile() && !sb.classList.contains('collapsed')) { sb.classList.add('collapsed'); return; }
   let hit = null;
   try {
     const res = await view.hitTest(e, { include: HIT_LAYERS.filter(l => l.loaded && l.visible) });
@@ -2226,6 +2306,7 @@ async function loadAll() {
     setLoad(T('load2')(nNat));
     await L.intercitylines.load();
     openField.intercitylines  = findField(L.intercitylines, 'OpenDate');
+    icIUField = findField(L.intercitylines, 'OpenInterurbandate');
     closeField.intercitylines = findField(L.intercitylines, 'CloseDate');
     consField.intercitylines = findField(L.intercitylines, 'ConstructionStartDate');
     meta.icCombos = await distinct(L.intercitylines, ['ServiceType', 'TrackNumber', 'TotalTrackNumber']);
