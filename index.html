@@ -210,6 +210,12 @@ header {
 
 .layer-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
 .urban-disabled { opacity: 0.35; pointer-events: none; }
+.reset-btn {
+  width: 100%; margin-bottom: 8px; padding: 5px 0; border-radius: 4px; cursor: pointer;
+  background: transparent; border: 1px solid var(--border2); color: var(--muted2);
+  font-family: 'PingFang SC', 'Noto Sans SC', sans-serif; font-size: 11px;
+}
+.reset-btn:hover { border-color: var(--accent); color: var(--text); }
 .time-slider-wrap {
   position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%);
   width: min(620px, calc(100% - 32px)); pointer-events: auto;
@@ -370,18 +376,104 @@ header {
 }
 
 /* ── Mobile ───────────────────────────────────────────────── */
+/* ── Statistics panel ── */
+.stats-btn {
+  background: var(--panel2); border: 1px solid var(--border2); color: var(--text);
+  font-family: 'PingFang SC', 'Noto Sans SC', sans-serif; font-size: 12px;
+  padding: 6px 12px; border-radius: 4px; cursor: pointer;
+}
+.stats-btn:hover, .stats-btn.active { border-color: var(--accent); color: var(--accent); }
+.stats-panel {
+  --s1: #338ced; --s2: #e76624;                    /* chart series: urban, regional (validated on #161b26) */
+  --s1l: #8ec0f5; --s2l: #f3aa80;                  /* lighter shades: under construction, stacked on top */
+  position: absolute; top: 12px; right: 12px; z-index: 30; width: 400px;
+  max-height: calc(100% - 64px); display: flex; flex-direction: column;
+  background: var(--panel2); border: 1px solid var(--border2); border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.7); color: var(--text); font-size: 12px;
+}
+.stats-panel[hidden] { display: none; }
+.stats-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 40px 6px 14px; position: relative; }
+.stats-title { font-size: 14px; font-weight: 700; }
+.stats-scope { font-size: 10px; color: var(--muted2); }
+.stats-head .map-popup-close { top: 6px; right: 6px; }
+.stats-tabs { display: flex; gap: 4px; padding: 0 14px 8px; border-bottom: 1px solid var(--border2); }
+.stats-tabs button {
+  font-family: inherit; font-size: 12px; padding: 4px 10px; border-radius: 4px; cursor: pointer;
+  background: transparent; border: 1px solid transparent; color: var(--muted2);
+}
+.stats-tabs button.active { background: rgba(79,142,247,0.12); border-color: var(--accent); color: var(--text); }
+.stats-sets { border-bottom: none; padding-bottom: 6px; }
+.stats-sets button { font-size: 13px; font-weight: 600; padding: 5px 12px; }
+.stats-views button { font-size: 11px; padding: 3px 9px; }
+.stats-body { overflow: auto; padding: 10px 14px 14px; }
+.stats-note { font-size: 10px; color: var(--muted2); margin-top: 8px; line-height: 1.5; }
+.stats-busy { color: var(--muted2); padding: 16px 0; }
+table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.stats-table th, .stats-table td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.stats-table th:first-child, .stats-table td:first-child { text-align: left; }
+.stats-table th { color: var(--muted2); font-weight: 500; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--panel2); }
+.stats-table th.sorted { color: var(--text); }
+.stats-table td { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; }
+.stats-table td:first-child { font-family: 'PingFang SC', 'Noto Sans SC', sans-serif; font-size: 11px; }
+.stats-table tr.total td { color: var(--text); font-weight: 600; border-bottom: 1px solid var(--border2); }
+.stats-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.stats-controls select {
+  font-family: inherit; font-size: 12px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border2); border-radius: 4px; padding: 3px 6px; max-width: 220px;
+}
+.stats-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--text); flex-basis: 100%; order: 3; }
+.stats-legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; border-radius: 1px; }
+.stats-chart { position: relative; }
+.stats-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.stats-chart .axis text { fill: var(--muted2); font-size: 10px; font-family: 'JetBrains Mono', monospace; }
+.stats-chart .grid line { stroke: var(--border); stroke-width: 1; }
+.stats-chart .series-label { font-size: 10px; fill: var(--text); }
+.stats-tip {
+  position: absolute; pointer-events: none; display: none; z-index: 2;
+  background: var(--panel); border: 1px solid var(--border2); border-radius: 5px;
+  padding: 6px 8px; font-size: 11px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+}
+.stats-tip b { display: block; margin-bottom: 2px; }
+.stats-tip i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
+.stats-filters { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.stats-filters > div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.stats-flabel { font-size: 10px; color: var(--muted2); width: 40px; flex-shrink: 0; }
+.stats-chip {
+  font-family: inherit; font-size: 11px; padding: 2px 8px; border-radius: 10px; cursor: pointer;
+  background: transparent; border: 1px solid var(--border2); color: var(--muted2);
+}
+.stats-chip.on { border-color: var(--accent); background: rgba(79,142,247,0.14); color: var(--text); }
+.stats-table tr.city-row { cursor: pointer; }
+.stats-table tr.sub-row td { color: var(--muted2); border-bottom-style: dashed; }
+.stats-table tr.sub-row td:first-child { padding-left: 18px; }
+.stats-table tr.city-row:hover td { background: rgba(79,142,247,0.06); }
+.stats-table tr.city-detail td { text-align: left; white-space: normal; font-family: 'PingFang SC', 'Noto Sans SC', sans-serif;
+  font-size: 11px; color: var(--muted2); line-height: 1.7; padding: 4px 6px 8px 18px; }
+.stats-lyr { font-size: 9px; color: var(--muted); margin-left: 6px; border: 1px solid var(--border2); border-radius: 3px; padding: 0 4px; }
+.stats-link { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 11px; padding: 0; font-family: inherit; }
+
+/* Narrow screens: title on its own line, search + language switch on a second row */
+@media (max-width: 900px) {
+  header { height: auto; flex-wrap: wrap; padding: 6px 12px; row-gap: 6px; column-gap: 10px; }
+  .logo { flex: 1 0 100%; white-space: normal; line-height: 1.3; }
+  .header-sep, .stat-chips { display: none; }
+  .search-wrap { flex: 1 1 auto; max-width: none; min-width: 0; }
+  .lang-toggle { flex: 0 0 auto; margin-left: 0; }
+}
+
 /* grab handle at the top of the mobile bottom sheet (hidden on desktop) */
 .sheet-handle { display: none; }
 
 @media (max-width: 640px) {
-  header { padding: 0 10px; gap: 8px; height: 44px; }
-  .logo { font-size: 11px; }
+  header { padding: 6px 10px; }
+  .logo { font-size: 12px; }
   .logo span { display: none; }
   .stat-chips { display: none; }
   .header-sep { display: none; }
   .search-wrap { max-width: none; min-width: 0; }
   .mobile-hidden { display: none !important; }
 
+  :root { --peek: 30px; }
   /* Side panel becomes a bottom sheet over the map instead of squeezing it from the left */
   .main { position: relative; }
   .sidebar, .sidebar.collapsed {
@@ -391,23 +483,28 @@ header {
     border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,0.55);
     transition: transform 0.25s ease;
   }
+  /* Pull-up sheet: only the handle strip peeks out when closed; drag it up / down, or tap it */
   .sidebar { transform: translateY(0); }
-  .sidebar.collapsed { transform: translateY(105%); pointer-events: none; }
+  .sidebar.collapsed { transform: translateY(calc(100% - var(--peek))); pointer-events: none; }
+  .sidebar.collapsed .sheet-handle { pointer-events: auto; }
   .sheet-handle {
-    display: block; flex-shrink: 0; height: 22px; cursor: pointer; position: relative;
+    display: block; flex-shrink: 0; height: var(--peek); cursor: grab; position: relative;
+    touch-action: none; user-select: none;
   }
   .sheet-handle::after {
-    content: ''; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px;
-    margin-left: -20px; border-radius: 2px; background: var(--border2);
+    content: ''; position: absolute; left: 50%; top: 11px; width: 44px; height: 5px;
+    margin-left: -22px; border-radius: 3px; background: var(--muted);
   }
+  .sidebar-toggle { display: none !important; }        /* the handle replaces the ☰ button */
   .sec { padding: 10px 16px; }
   .status-row, .layer-row { padding: 8px 0; }            /* larger touch targets */
   .svc-row { padding: 6px 0; }
 
   .coord-bar { display: none; }                         /* no pointer coordinates on touch */
-  .zoom-badge { font-size: 9px; padding: 3px 6px; bottom: 22px; right: 8px; transform: none; }
-  .time-slider-wrap { bottom: 36px; width: calc(100% - 16px); }
+  .zoom-badge { font-size: 9px; padding: 3px 6px; bottom: 54px; right: 8px; transform: none; }
+  .time-slider-wrap { bottom: 64px; width: calc(100% - 16px); }
   .map-popup-content { max-width: calc(100vw - 32px) !important; min-width: 0; }
+  .stats-panel { left: 8px; right: 8px; top: 8px; width: auto; max-height: calc(100% - 56px); }
 }
 </style>
 </head>
@@ -435,7 +532,7 @@ header {
 
 <div class="main">
   <div class="sidebar" id="sidebar">
-    <div class="sheet-handle" onclick="toggleSidebar()" aria-label="Close panel"></div>
+    <div class="sheet-handle" id="sheetHandle" role="button" aria-label="Show / hide panel"></div>
     <div class="loading-bar" id="loadingBar"></div>
     <div class="load-status" id="loadStatus">正在加载数据…</div>
 
@@ -455,6 +552,7 @@ header {
       </div>
 
       <div class="sec">
+        <button class="reset-btn" onclick="resetFilters()" data-i18n="reset">重置筛选</button>
         <div class="status-row" onclick="toggleStatus('运营中')">
           <div class="status-dot" style="background:rgba(79,195,161,0.3);border-color:var(--op)"></div>
           <span class="status-label" data-i18n="op">运营中</span>
@@ -538,6 +636,19 @@ header {
       <div class="map-popup-tip-container"><div class="map-popup-tip"></div></div>
     </div>
     <div class="map-tip" id="mapTip"></div>
+    <div class="stats-panel" id="statsPanel" hidden>
+      <div class="stats-head">
+        <span class="stats-title" data-i18n="stats-title">统计</span>
+        <span class="stats-scope" id="statsScope"></span>
+        <button class="map-popup-close" id="statsClose" aria-label="Close">×</button>
+      </div>
+      <div class="stats-tabs stats-sets" id="statsSets"></div>
+      <div class="stats-tabs stats-views">
+        <button data-tab="city" class="active" data-i18n="stats-tab-city">按系统</button>
+        <button data-tab="growth" data-i18n="stats-tab-growth">增长趋势</button>
+      </div>
+      <div class="stats-body" id="statsBody"></div>
+    </div>
     <div class="zoom-badge" id="zoomBadge">z11</div>
     <div class="coord-bar" id="coordBar">—</div>
   </div>
@@ -579,8 +690,24 @@ const STRINGS = {
     'toggle-sidebar': '切换侧栏',
     linecolor: '线路配色',
     urbanonly: '隐藏国铁线路',
+    reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
+    'stats-s-op': '运营', 'stats-s-uc': '在建',
+    'stats-f-scope': '范围', 'stats-scope-view': '当前视图', 'stats-scope-all': '全部', 'stats-all': '全部',
+    'stats-note-city-all': (tab) => `统计包含全部“${tab}”，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
+    'stats-note-growth-all': '统计数据随筛选设定变化，各年里程数据基于各年底运营里程。',
+    'stats-f-status': '状态', 'stats-f-mode': '类型', 'stats-other': '已停用等',
+    'stats-km-运营中': '运营 (km)', 'stats-km-建设中': '在建 (km)', 'stats-km-规划中': '规划 (km)', 'stats-km-已停工': '停工 (km)', 'stats-km-其他': '其他 (km)',
+    'stats-btn': '统计', 'stats-title': '统计', 'stats-tab-city': '按系统', 'stats-tab-growth': '增长趋势',
+    'stats-view': '当前视图', 'stats-at': '日期',
+    'stats-city': '系统', 'stats-opkm': '运营 (km)', 'stats-lines': '线路', 'stats-stations': '车站', 'stats-uckm': '在建 (km)',
+    'stats-total': '合计', 'stats-unknown': '(未注明)', 'stats-busy': '计算中…', 'stats-empty': '没有符合筛选条件的线路。',
+    'stats-allcities': '视图内全部系统',
+    'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
+    'stats-table': '表格', 'stats-chart': '图表', 'stats-year': '年份', 'stats-km': '运营里程 (km)',
+    'stats-note-city': (tab) => `统计仅包含当前地图视图内的“${tab}”，视图边界相交的线路按全长计入，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
+    'stats-note-growth': '统计数据随地图视图与筛选设定变化，各年里程数据基于各年底运营里程。',
     op: '运营中', uc: '建设中 / 未使用', pl: '规划中', ab: '已停工',
     layers: '图层',
     'lyr-lines':             '城市轨道交通线',
@@ -621,8 +748,24 @@ const STRINGS = {
     'toggle-sidebar': 'Toggle Sidebar',
     linecolor: 'Line colors',
     urbanonly: 'Exclude National Rail',
+    reset: 'Reset filters',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
+    'stats-s-op': 'operating', 'stats-s-uc': 'under construction',
+    'stats-f-scope': 'Scope', 'stats-scope-view': 'Current view', 'stats-scope-all': 'All', 'stats-all': 'all',
+    'stats-note-city-all': (tab) => `All of “${tab}” is counted. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
+    'stats-note-growth-all': 'Km of lines in operation at each year-end. Follows the layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
+    'stats-f-status': 'Status', 'stats-f-mode': 'Mode', 'stats-other': 'Closed & other',
+    'stats-km-运营中': 'Operating km', 'stats-km-建设中': 'Under const. km', 'stats-km-规划中': 'Planned km', 'stats-km-已停工': 'Abandoned km', 'stats-km-其他': 'Other km',
+    'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
+    'stats-view': 'current view', 'stats-at': 'date',
+    'stats-city': 'System', 'stats-opkm': 'Operating km', 'stats-lines': 'Lines', 'stats-stations': 'Stations', 'stats-uckm': 'Under const. km',
+    'stats-total': 'Total', 'stats-unknown': '(not set)', 'stats-busy': 'Calculating…', 'stats-empty': 'No lines match the filters.',
+    'stats-allcities': 'All systems in view',
+    'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
+    'stats-table': 'Table', 'stats-chart': 'Chart', 'stats-year': 'Year', 'stats-km': 'Operating km',
+    'stats-note-city': (tab) => `Only “${tab}” within the current map view is counted; lines crossing the view edge count in full. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
+    'stats-note-growth': 'Km of lines in operation at each year-end. Follows the map view and layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
     op: 'Operating', uc: 'Under Const. / Unused', pl: 'Planned', ab: 'Abandoned',
     layers: 'Layers',
     'lyr-lines':             'Urban Rail Lines',
@@ -658,6 +801,7 @@ const STRINGS = {
   },
 };
 
+const KM = () => 'km';                              // distance unit as shown to the viewer
 function T(key)    { return STRINGS[lang][key] ?? STRINGS['zh'][key] ?? key; }
 function Tpk(key)  { return STRINGS[lang].pk[key] ?? key; }
 function Tsvc(key) { return STRINGS[lang].svc[key] ?? key; }
@@ -840,12 +984,12 @@ function stationStyleFor(g, { weight, radius } = {}) {
 // Domains & popups (unchanged from the Leaflet version)
 // ═════════════════════════════════════════════════════════
 const FLEET_TYPE = {
-  'A':'地铁A型列车','A*':'港铁非国际列车（近似A型）','AH':'地铁Ah型列车（杭州版）','AS':'地铁As型列车（山地版）',
-  'ASS':'地铁As型列车（山地版）双流制式','B1':'地铁B1型列车（第三轨受电）','B2':'地铁B2型列车（架空线受电）',
+  'A':'地铁A型列车','A*':'港铁非国际列车(近似A型)','AH':'地铁Ah型列车(杭州版)','AS':'地铁As型列车(山地版)',
+  'ASS':'地铁As型列车(山地版)双流制式','B1':'地铁B1型列车(第三轨受电)','B2':'地铁B2型列车(架空线受电)',
   'BUS':'城市公交客车','C':'地铁C型列车','Cable':'缆车','gb':'胶轮导轨电车','GD':'国铁动车组列车','GP':'国铁普速列车',
   'L':'轻轨/有轨电车','LB':'直线电机地铁列车','M':'跨座式单轨/磁悬浮列车','P':'橡胶轮胎旅客自动传送系统(APM)',
-  'R':'齿轨动车组','SA':'市域A型列车（地铁A型衍生）','SA*':'港铁非国际市域列车（近似市域A型）',
-  'SB':'B型市域列车（地铁B型衍生）','SC':'市域C型列车（CRH6衍生）','SD':'市域D型列车（CRH6衍生）','SR':'悬挂式单轨',
+  'R':'齿轨动车组','SA':'市域A型列车(地铁A型衍生)','SA*':'港铁非国际市域列车(近似市域A型)',
+  'SB':'B型市域列车(地铁B型衍生)','SC':'市域C型列车(CRH6衍生)','SD':'市域D型列车(CRH6衍生)','SR':'悬挂式单轨',
 };
 function fleetDesc(code) { if (!code) return null; return FLEET_TYPE[code] || code; }
 
@@ -932,7 +1076,7 @@ function cityLinePopup(p, color) {
       <div class="popup-grid">
         ${row(Tpk('status'),   statusBadge(p.Status))}
         ${row(Tpk('type'),     Tsvc(p.ServiceType) || p.ServiceType)}
-        ${row(Tpk('length'),   p.Length ? p.Length.toFixed(1)+' km' : null)}
+        ${row(Tpk('length'),   p.Length ? p.Length.toFixed(1) + ' ' + KM() : null)}
         ${row(Tpk('topspeed'), p.TopSpeed ? p.TopSpeed+' km/h' : null)}
         ${row(Tpk('opendate'), p.OpenDate)}
         ${row(Tpk('model'),    fleetDesc(p.Model))}
@@ -953,7 +1097,7 @@ function natLinePopup(p, color) {
       <div class="popup-grid">
         ${row(Tpk('status'),      statusBadge(p.Status))}
         ${row(Tpk('type'),        p._serviceLabel || p.ServiceType)}
-        ${row(Tpk('length'),      p.Length ? p.Length.toFixed(1)+' km' : null)}
+        ${row(Tpk('length'),      p.Length ? p.Length.toFixed(1) + ' ' + KM() : null)}
         ${(() => { const d = p.DesignSpeed, t = p.TopSpeed; if (!d && !t) return ''; const val = (d && t && d !== t) ? `${t} / ${d} km/h <span style="font-size:10px;opacity:0.6">${Tpk('speednote')}</span>` : `${t || d} km/h`; return row(Tpk('speed'), val); })()}
         ${row(Tpk('opendate'),    p.OpenDate)}
         ${row(Tpk('model'),       fleetDesc(p.Model))}
@@ -974,7 +1118,7 @@ function intercityLinePopup(p, color) {
       <div class="popup-grid">
         ${row(Tpk('status'),      statusBadge(p.Status))}
         ${row(Tpk('type'),        Tsvc(p.ServiceType) || p.ServiceType)}
-        ${row(Tpk('length'),      p.Length ? p.Length.toFixed(1)+' km' : null)}
+        ${row(Tpk('length'),      p.Length ? p.Length.toFixed(1) + ' ' + KM() : null)}
         ${row(Tpk('designspeed'), p.DesignSpeed ? p.DesignSpeed+' km/h' : null)}
         ${row(Tpk('topspeed'),    p.TopSpeed ? p.TopSpeed+' km/h' : null)}
         ${row(Tpk('opendate'),    p.OpenDate)}
@@ -1258,7 +1402,7 @@ function toMs(v) {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
 }
 // Time-slider rule (Exclude National Rail mode), T = slider date:
-//  Planned (规划中) features are never shown on the slider.
+//  Planned (规划中) and abandoned (已停工) features follow their status toggles, which are off by default.
 //  WHEN it appears (dates): from OpenDate (or ConstructionStartDate, lines only) until CloseDate;
 //    no dates at all → always shown; only a CloseDate → shown until it closes;
 //    a line opening after today with no ConstructionStartDate → shown at the "today" stop
@@ -1271,7 +1415,8 @@ function toMs(v) {
 // Returns the style group, or null when hidden at the slider date.
 function statusAt(p, key) {
   if (isHidden(p)) return null;
-  if (p.Status === '规划中') return null;                                          // planned: never shown on the slider
+  const sg0 = statusGroup(p.Status);                                              // 规划中 / 已停工 follow their toggles (off by default)
+  if ((sg0 === '规划中' || sg0 === '已停工') && !visStatus[sg0]) return null;
   const of = openField[key], cf = closeField[key], sf = consField[key];
   const cd = cf ? toMs(p[cf]) : null;
   if (cd != null && cd <= timeT) return null;                                   // already closed
@@ -1303,7 +1448,9 @@ if (!Includes(VS, g)) { return null; }`;
 var T = Date(${timeT});
 var TODAY = Date(${sliderNow.getTime()});
 var st0 = $feature.Status;
-if (st0 == '远期规划' || st0 == '远景规划' || st0 == '规划中') { return null; }
+if (st0 == '远期规划' || st0 == '远景规划') { return null; }
+${visStatus['规划中'] ? '' : "if (st0 == '规划中') { return null; }"}
+${visStatus['已停工'] ? '' : "if (st0 == '已停工') { return null; }"}
 `;
   a += cf ? `var cd = toD($feature['${cf}']);\nif (!IsEmpty(cd) && cd <= T) { return null; }\n` : `var cd = null;\n`;
   a += of ? `var od = toD($feature['${of}']);\n` : `var od = null;\n`;
@@ -1850,6 +1997,45 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMapPopu
 popupEl.addEventListener('pointerenter', () => { tipEl.style.display = 'none'; view.container.style.cursor = ''; });
 
 const isMobile = () => window.matchMedia('(max-width: 640px)').matches;
+
+// ── Mobile pull-up sheet ──
+(function setupSheet() {
+  const sheet = document.getElementById('sidebar');
+  const handle = document.getElementById('sheetHandle');
+  const peek = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--peek')) || 30;
+  let drag = null;
+  const travel = () => sheet.offsetHeight - peek();           // distance between open and closed
+  handle.addEventListener('pointerdown', e => {
+    if (!isMobile()) return;
+    drag = { y0: e.clientY, t0: performance.now(), open: !sheet.classList.contains('collapsed'), moved: false };
+    handle.setPointerCapture(e.pointerId);
+    sheet.style.transition = 'none';
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dy = e.clientY - drag.y0;
+    if (Math.abs(dy) > 5) drag.moved = true;
+    const y = Math.min(travel(), Math.max(0, (drag.open ? 0 : travel()) + dy));
+    sheet.style.transform = `translateY(${y}px)`;
+  });
+  const end = e => {
+    if (!drag) return;
+    const dy = e.clientY - drag.y0, v = dy / Math.max(1, performance.now() - drag.t0);   // px per ms
+    let open;
+    if (!drag.moved)          open = !drag.open;                   // tap toggles
+    else if (Math.abs(v) > 0.4) open = v < 0;                      // flick
+    else                      open = ((drag.open ? 0 : travel()) + dy) < travel() / 2;
+    sheet.style.transition = ''; sheet.style.transform = '';
+    sheet.classList.toggle('collapsed', !open);
+    drag = null;
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  // keep zoom buttons / attribution clear of the peeking strip on phones
+  const pad = () => { view.padding = { ...view.padding, bottom: isMobile() ? peek() : 0 }; };
+  pad();
+  window.matchMedia('(max-width: 640px)').addEventListener('change', pad);
+})();
 view.on('click', async e => {
   const sb = document.getElementById('sidebar');
   if (isMobile() && !sb.classList.contains('collapsed')) { sb.classList.add('collapsed'); return; }
@@ -1874,8 +2060,31 @@ function toggleLineColor() {
 
 function toggleStatus(group) {
   visStatus[group] = !visStatus[group];
+  if (statsStatusSel) visStatus[group] ? statsStatusSel.add(group) : statsStatusSel.delete(group);   // statistics follow
   const ids = { '运营中':'tog-op','建设中':'tog-uc','规划中':'tog-pl','已停工':'tog-ab' };
   document.getElementById(ids[group]).classList.toggle('on', visStatus[group]);
+  renderAll();
+  refreshLabels();
+}
+
+// Reset every filter to its default: 运营中 + 建设中 on (规划中 / 已停工 off), all service types,
+// all national-rail categories, all layers; statistics filters too. Leaves the line-colour switch,
+// the Exclude National Rail mode and the time-slider date as they are.
+const STATUS_DEFAULT = { '运营中': true, '建设中': true, '规划中': false, '已停工': false };
+const STATUS_TOG = { '运营中': 'tog-op', '建设中': 'tog-uc', '规划中': 'tog-pl', '已停工': 'tog-ab' };
+function resetFilters() {
+  for (const g in STATUS_DEFAULT) {
+    visStatus[g] = STATUS_DEFAULT[g];
+    document.getElementById(STATUS_TOG[g]).classList.toggle('on', visStatus[g]);
+  }
+  for (const t in visService) visService[t] = true;
+  document.querySelectorAll('#svcGrid .svc-row').forEach(r => r.classList.add('active'));
+  for (const c in visNatService) visNatService[c] = true;
+  document.querySelectorAll('#natSvcGrid .svc-row').forEach(r => r.classList.add('active'));
+  for (const k in visLayer) { visLayer[k] = true; document.getElementById('tog-' + k).classList.add('on'); }
+  if (statsStatusSel) statsStatusSel = new Set(GROUPS.filter(g => visStatus[g]));
+  statsModeSel = null; statsCity = ''; statsScopeAll = true;
+  applyVisibility();
   renderAll();
   refreshLabels();
 }
@@ -1992,7 +2201,7 @@ async function setTimeMode(on) {
     timeT = null;
   }
   // Status filters don't apply in time mode
-  document.querySelectorAll('.status-row[onclick^="toggleStatus"]').forEach(r => r.classList.toggle('urban-disabled', on));
+  ['运营中', '建设中'].forEach(g => document.querySelector(`.status-row[onclick="toggleStatus('${g}')"]`).classList.toggle('urban-disabled', on));
   renderCityLines();
   renderCityStations();
   if (ready.intercitylines) renderIntercityLines();
@@ -2350,6 +2559,395 @@ async function loadAll() {
   }
 }
 
+
+// ═════════════════════════════════════════════════════════
+// Statistics panel (by city via SystemLocation; growth over time)
+// ═════════════════════════════════════════════════════════
+const statsPanel = document.getElementById('statsPanel');
+const statsBody  = document.getElementById('statsBody');
+let statsTab = 'city', statsSort = { col: '运营中', dir: -1 }, statsCity = '', statsShowTable = false;
+// Panel's own filters (independent of the map's status / service-type toggles)
+const STATS_GROUPS = ['运营中', '建设中', '规划中', '已停工', '其他'];
+let statsExpanded = new Set();     // cities whose line list is open
+let statsStatusSel = null;          // Set of status groups; initialised from the map's status toggles on first open
+let statsScopeAll = true;          // true = whole layer (default), false = current map view only
+let statsModeSel = null;            // Set of service types; null = all
+// One layer per tab (lines + their stations). A national-rail tab can be added here later.
+const STATS_SETS = [
+  { id: 'metro',    label: 'stats-set-metro',    lines: 'lines',          stations: 'stations' },
+  { id: 'regional', label: 'stats-set-regional', lines: 'intercitylines', stations: 'intercitystations' },
+];
+let statsSet = STATS_SETS[0];
+let STATS_LINES = [statsSet.lines], STATS_STNS = [statsSet.stations];
+function setStatsSet(id) {
+  statsSet = STATS_SETS.find(x => x.id === id) || STATS_SETS[0];
+  STATS_LINES = [statsSet.lines]; STATS_STNS = [statsSet.stations];
+  statsCity = ''; statsModeSel = null; statsExpanded = new Set();
+  document.querySelectorAll('#statsSets button').forEach(b => b.classList.toggle('active', b.dataset.set === statsSet.id));
+}
+document.getElementById('statsSets').innerHTML = STATS_SETS.map(x =>
+  `<button data-set="${x.id}" data-i18n="${x.label}" class="${x === statsSet ? 'active' : ''}">${T(x.label)}</button>`).join('');
+document.querySelectorAll('#statsSets button').forEach(b => b.onclick = () => { setStatsSet(b.dataset.set); renderStats(); });
+const statsCache = new globalThis.Map();   // per layer-set and scope: { data, pending }
+
+const statsBtn = document.createElement('button');
+statsBtn.className = 'stats-btn';
+statsBtn.setAttribute('data-i18n', 'stats-btn');
+statsBtn.textContent = T('stats-btn');
+statsBtn.onclick = () => (statsPanel.hidden ? openStats() : closeStats());
+view.ui.add(statsBtn, 'top-right');
+document.getElementById('statsClose').onclick = closeStats;
+statsPanel.querySelectorAll('.stats-views button').forEach(b => b.onclick = () => {
+  statsTab = b.dataset.tab;
+  statsPanel.querySelectorAll('.stats-views button').forEach(x => x.classList.toggle('active', x === b));
+  renderStats();
+});
+// keep clicks / scrolling inside the panel off the map
+['pointerdown', 'pointerup', 'click', 'dblclick', 'wheel', 'touchstart'].forEach(ev => statsPanel.addEventListener(ev, e => e.stopPropagation()));
+
+function openStats()  {
+  if (!statsStatusSel) statsStatusSel = new Set(GROUPS.filter(g => visStatus[g]));
+  GROUPS.forEach(g => visStatus[g] ? statsStatusSel.add(g) : statsStatusSel.delete(g));
+  statsPanel.hidden = false; statsBtn.classList.add('active'); statsSig = null; checkStats();
+}
+function closeStats() { statsPanel.hidden = true;  statsBtn.classList.remove('active'); }
+
+// Recalculate whenever the view or any filter changes (checked cheaply while the panel is open)
+let statsSig = null, statsTimer = null;
+function currentStatsSig() {
+  const e = view.extent;
+  return JSON.stringify([statsScopeAll ? 'all' : e && [e.xmin, e.ymin, e.xmax, e.ymax].map(v => Math.round(v)), visLayer,
+    urbanOnly, timeT, lang, statsSet.id, statsTab, statsCity, statsSort, statsShowTable, ready,
+    statsStatusSel && [...statsStatusSel], statsModeSel && [...statsModeSel]]);
+}
+function checkStats() {
+  if (statsPanel.hidden || !view.stationary) return;
+  const sig = currentStatsSig();
+  if (sig === statsSig) return;
+  statsSig = sig;
+  clearTimeout(statsTimer);
+  statsTimer = setTimeout(renderStats, 250);
+}
+setInterval(checkStats, 400);
+
+const fld = (layer, name) => findField(layer, name);
+// What the map currently draws for a feature (null = not drawn)
+// Status group used by the statistics: what the map would draw at the slider date in time mode,
+// otherwise the feature's effective status (运营中 with a future OpenDate counts as 建设中)
+function statsGroupOf(k, a) {
+  if (timeT != null) return statusAt(a, k);
+  if (isHidden(a)) return null;
+  return effectiveStatus(a);
+}
+const modeOf = a => a.ServiceType || a.Service || '';
+const modeOn = a => !statsModeSel || statsModeSel.has(modeOf(a));
+const statusOn = g => g != null && statsStatusSel.has(g);
+const modeLabel = m => m ? (lang === 'zh' ? (SVC_DISPLAY[m] || STRINGS.zh.svc[m] || m) : (STRINGS.en.svc[m] || m)) : T('stats-unknown');
+const groupLabel = g => T({ '运营中': 'op', '建设中': 'uc', '规划中': 'pl', '已停工': 'ab', '其他': 'stats-other' }[g]);
+
+// Fetch the features in the current view once per extent; filters are applied client-side
+// Features of one layer set (lines + stations), for the whole layer or the current view; cached
+async function statsData(set) {
+  const e = view.extent;
+  const key = set.id + ':' + (statsScopeAll ? 'all' : [e.xmin, e.ymin, e.xmax, e.ymax].map(v => Math.round(v)).join(','));
+  const hit = statsCache.get(key);
+  if (hit) return hit.data || hit.pending;
+  const entry = {};
+  statsCache.set(key, entry);
+  entry.pending = (async () => {
+    const out = {};
+    for (const k of [set.lines, set.stations]) {
+      const layer = L[k];
+      if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
+      const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+      const area = statsScopeAll ? {} : { geometry: e, spatialRelationship: 'intersects' };
+      out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
+    }
+    entry.data = out; entry.pending = null;
+    if (!ready[set.lines] || !ready[set.stations]) statsCache.delete(key);   // retry once the layers are loaded
+    return out;
+  })().catch(err => { statsCache.delete(key); throw err; });
+  return entry.pending;
+}
+
+const fmtKm = v => (Math.round(v * 10) / 10).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fmtInt = v => v.toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US');
+const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let statsGen = 0;
+async function renderStats() {
+  if (statsPanel.hidden) return;
+  const gen = ++statsGen;
+  // 按系统: one layer per tab. 增长趋势: metro and regional together, one line each.
+  const sets = statsTab === 'growth' ? STATS_SETS : [statsSet];
+  STATS_LINES = sets.map(x => x.lines); STATS_STNS = sets.map(x => x.stations);
+  document.getElementById('statsSets').style.display = statsTab === 'growth' ? 'none' : '';
+  document.getElementById('statsScope').textContent =
+    T(statsScopeAll ? 'stats-all' : 'stats-view') + (timeT != null ? ` · ${T('stats-at')} ${fmtYMD(new Date(timeT))}` : '');
+  statsBody.innerHTML = `<div class="stats-busy">${T('stats-busy')}</div>`;
+  let data;
+  try { data = Object.assign({}, ...(await Promise.all(sets.map(statsData)))); }
+  catch (err) { console.warn('stats query failed', err); return; }
+  if (gen !== statsGen) return;
+  if (sets.every(x => !layerOn(x.lines) && !layerOn(x.stations))) {
+    statsBody.innerHTML = `<div class="stats-busy">${T('stats-layer-off')}</div>`; return;
+  }
+  if (statsTab === 'city') renderCityStats(data); else renderGrowthStats(data);
+}
+
+function statsFiltersHtml(data) {
+  const modes = new Set();
+  for (const k of [...STATS_LINES, ...STATS_STNS]) if (layerOn(k)) data[k].forEach(a => modes.add(modeOf(a)));
+  const order = Object.keys(SVC_DISPLAY);
+  const modeList = [...modes].sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
+  const chip = (kind, v, label, on) => `<button class="stats-chip ${on ? 'on' : ''}" data-kind="${kind}" data-v="${esc(v)}">${esc(label)}</button>`;
+  return `<div class="stats-filters">
+    <div><span class="stats-flabel">${T('stats-f-scope')}</span>${chip('scope', 'view', T('stats-scope-view'), !statsScopeAll)}</div>
+    <div><span class="stats-flabel">${T('stats-f-status')}</span>${STATS_GROUPS.map(g => chip('status', g, groupLabel(g), statsStatusSel.has(g))).join('')}</div>
+    <div><span class="stats-flabel">${T('stats-f-mode')}</span>${modeList.map(m => chip('mode', m, modeLabel(m), !statsModeSel || statsModeSel.has(m))).join('')}</div>
+  </div>`;
+}
+function wireStatsFilters(data) {
+  statsBody.querySelectorAll('.stats-chip').forEach(b => b.onclick = () => {
+    const v = b.dataset.v;
+    if (b.dataset.kind === 'scope') {
+      statsScopeAll = !statsScopeAll;                  // 当前视图 on = current view; off = everything
+      renderStats();                                   // may need a new query
+      return;
+    }
+    if (b.dataset.kind === 'status') {
+      if (GROUPS.includes(v)) { toggleStatus(v); }            // same filter as the map's status toggles
+      else statsStatusSel.has(v) ? statsStatusSel.delete(v) : statsStatusSel.add(v);   // 已停用等: statistics only
+    } else {
+      if (!statsModeSel) statsModeSel = new Set([...statsBody.querySelectorAll('.stats-chip[data-kind="mode"]')].map(x => x.dataset.v));
+      statsModeSel.has(v) ? statsModeSel.delete(v) : statsModeSel.add(v);
+    }
+    statsTab === 'city' ? renderCityStats(data) : renderGrowthStats(data);
+  });
+}
+
+// City field: named SystemLocation, or aliased 系统城市 (whichever the layer has)
+const cityFieldCache = new WeakMap();
+function cityField(layer) {
+  if (!cityFieldCache.has(layer)) {
+    const f = layer.fields.find(f => f.name.toLowerCase() === 'systemlocation')
+           || layer.fields.find(f => (f.alias || '').trim() === '系统城市');
+    cityFieldCache.set(layer, f ? f.name : undefined);
+  }
+  return cityFieldCache.get(layer);
+}
+// City a feature lies in (City field). Values with several cities ("A|B") are kept as they are for now.
+function subCityOf(layer, a) {
+  const f = fld(layer, 'City');
+  const v = f ? a[f] : null;
+  return v == null || String(v).trim() === '' ? T('stats-unknown') : String(v).trim();
+}
+function cityOf(layer, a) {
+  const f = cityField(layer);
+  const v = f ? a[f] : null;
+  return v == null || String(v).trim() === '' ? T('stats-unknown') : String(v).trim();
+}
+
+// Per system (SystemLocation), with a per-city (City) breakdown
+function cityAggregates(data) {
+  const rows = new globalThis.Map();
+  const blank = () => ({ km: {}, lines: new Set(), stns: new Set() });
+  const row = c => rows.get(c) || (rows.set(c, { city: c, ...blank(), layerOf: new globalThis.Map(), subs: new globalThis.Map() }), rows.get(c));
+  const sub = (r, c) => r.subs.get(c) || (r.subs.set(c, blank()), r.subs.get(c));
+  for (const k of STATS_LINES) {
+    if (!layerOn(k)) continue;
+    const layer = L[k], lf = fld(layer, 'Length');
+    for (const a of data[k]) {
+      const g = statsGroupOf(k, a);
+      if (!statusOn(g) || !modeOn(a)) continue;
+      const r = row(cityOf(layer, a)), sc = sub(r, subCityOf(layer, a)), km = Number(lf ? a[lf] : 0) || 0;
+      r.km[g] = (r.km[g] || 0) + km;  sc.km[g] = (sc.km[g] || 0) + km;
+      if (a.Name) { r.lines.add(a.Name); sc.lines.add(a.Name); r.layerOf.set(a.Name, k); }
+    }
+  }
+  for (const k of STATS_STNS) {
+    if (!layerOn(k)) continue;
+    const layer = L[k];
+    for (const a of data[k]) {
+      const g = statsGroupOf(k, a);
+      if (!statusOn(g) || !modeOn(a) || !a.Name) continue;
+      const r = row(cityOf(layer, a));
+      r.stns.add(a.Name); sub(r, subCityOf(layer, a)).stns.add(a.Name);
+    }
+  }
+  const flat = (name, x) => ({ city: name, ...Object.fromEntries(STATS_GROUPS.map(g => [g, x.km[g] || 0])),
+    km: Object.values(x.km).reduce((p, q) => p + q, 0), lines: x.lines.size, stns: x.stns.size });
+  return [...rows.values()].map(r => ({
+    ...flat(r.city, r),
+    lineNames: [...r.lines].sort((x, y) => x.localeCompare(y, 'zh')).map(n => ({ n, k: r.layerOf.get(n) })),
+    subs: r.subs.size > 1 ? [...r.subs.entries()].map(([c, x]) => flat(c, x)).sort((x, y) => y.km - x.km || y.stns - x.stns) : [],
+  }));
+}
+
+function renderCityStats(data) {
+  const rows = cityAggregates(data);
+  const groups = STATS_GROUPS.filter(g => statsStatusSel.has(g));
+  if (!groups.includes(statsSort.col) && !['city', 'lines', 'stns'].includes(statsSort.col)) statsSort = { col: groups[0] || 'lines', dir: -1 };
+  const filters = statsFiltersHtml(data);
+  if (!rows.length) { statsBody.innerHTML = filters + `<div class="stats-busy">${T('stats-empty')}</div>`; wireStatsFilters(data); return; }
+  const { col, dir } = statsSort;
+  rows.sort((a, b) => col === 'city' ? dir * a.city.localeCompare(b.city, 'zh') : dir * (a[col] - b[col]) || b.km - a.km);
+  const tot = rows.reduce((t, r) => { groups.forEach(g => t[g] = (t[g] || 0) + r[g]); t.lines += r.lines; t.stns += r.stns; return t; }, { lines: 0, stns: 0 });
+  const cols = [['city', T('stats-city')], ...groups.map(g => [g, T('stats-km-' + g)]), ['lines', T('stats-lines')], ['stns', T('stats-stations')]];
+  const arrow = c => c === col ? (dir < 0 ? ' ↓' : ' ↑') : '';
+  statsBody.innerHTML = filters + `
+    <table class="stats-table">
+      <thead><tr>${cols.map(([c, label]) => `<th data-col="${esc(c)}" class="${c === col ? 'sorted' : ''}">${esc(label)}${arrow(c)}</th>`).join('')}</tr></thead>
+      <tbody>
+        <tr class="total"><td>${T('stats-total')} (${rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${fmtInt(tot.stns)}</td></tr>
+        ${rows.map(r => `<tr class="city-row" data-city="${esc(r.city)}"><td>${statsExpanded.has(r.city) ? '▾' : '▸'} ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${fmtInt(r.stns)}</td></tr>` +
+          r.subs.map(x => `<tr class="sub-row"><td>└ ${esc(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${fmtInt(x.stns)}</td></tr>`).join('') +
+          (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => esc(x.n)).join('<br>') || '—'}</td></tr>` : '')).join('')}
+      </tbody>
+    </table>
+    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(statsScopeAll ? 'stats-note-city-all' : 'stats-note-city'))}</div>`;
+  statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
+    const c = th.dataset.col;
+    statsSort = { col: c, dir: c === statsSort.col ? -statsSort.dir : (c === 'city' ? 1 : -1) };
+    renderCityStats(data);
+  });
+  statsBody.querySelectorAll('tr.city-row').forEach(tr => tr.onclick = () => {
+    const c = tr.dataset.city;
+    statsExpanded.has(c) ? statsExpanded.delete(c) : statsExpanded.add(c);
+    renderCityStats(data);
+  });
+  wireStatsFilters(data);
+}
+
+// Operating km at each year-end (and today), per layer, from OpenDate / CloseDate
+// Per layer: operating km at each year-end (and today), with under-construction km stacked on top.
+// The 运营中 / 建设中 chips show or hide those two lines; lines whose current status is 运营中 or 建设中
+// always contribute (today's lines were under construction earlier); other statuses follow their chips.
+function growthSeries(data) {
+  const now = Date.now(), y0 = TIME_START_YEAR, y1 = new Date().getFullYear();
+  const points = [];
+  for (let y = y0; y < y1; y++) points.push({ label: String(y), t: new Date(y, 11, 31, 23, 59, 59).getTime() });
+  points.push({ label: T('today'), t: now, today: true });
+  const showOp = statsStatusSel.has('运营中'), showUc = statsStatusSel.has('建设中');
+  const series = [];
+  for (const set of STATS_SETS) {
+    const k = set.lines;
+    if (!STATS_LINES.includes(k) || !layerOn(k)) continue;
+    const layer = L[k], lf = fld(layer, 'Length'), of = fld(layer, 'OpenDate'), cf = fld(layer, 'CloseDate'),
+          sf = fld(layer, 'ConstructionStartDate');
+    if (!of) continue;
+    const feats = data[k].filter(a => {
+      if (!modeOn(a) || isHidden(a) || (statsCity && cityOf(layer, a) !== statsCity)) return false;
+      const sg = statusGroup(a.Status);
+      return sg === '运营中' || sg === '建设中' || statsStatusSel.has(sg);
+    }).map(a => ({ od: toMs(a[of]), cd: cf ? toMs(a[cf]) : null, cs: sf ? toMs(a[sf]) : null,
+                   uc: a.Status === '建设中', km: Number(lf ? a[lf] : 0) || 0 }));
+    const isOp = (f, p) => f.od != null && f.od <= p.t && (f.cd == null || f.cd > p.t) && !(p.today && f.uc);
+    const isUc = (f, p) => {
+      if (f.cd != null && f.cd <= p.t) return false;
+      if (p.today && f.uc) return true;                                   // 建设中 at today
+      if (f.od != null && f.od <= p.t) return false;                      // already open
+      if (f.cs != null) return f.cs <= p.t;                               // construction has started
+      return p.today && f.od != null && f.od > p.t;                       // opens later, start unknown: today only
+    };
+    const op = points.map(p => feats.reduce((sum, f) => sum + (isOp(f, p) ? f.km : 0), 0));
+    const uc = points.map(p => feats.reduce((sum, f) => sum + (isUc(f, p) ? f.km : 0), 0));
+    const first = set === STATS_SETS[0], name = T(set.label);
+    const base = showOp ? op : op.map(() => 0);
+    if (showOp) series.push({ key: k, name: `${name} · ${T('stats-s-op')}`, color: first ? 'var(--s1)' : 'var(--s2)', raw: op, values: op });
+    if (showUc) series.push({ key: k + '-uc', name: `${name} · ${T('stats-s-uc')}`, color: first ? 'var(--s1l)' : 'var(--s2l)',
+                              raw: uc, values: uc.map((v, i) => v + base[i]), base, stacked: showOp });
+  }
+  return { points, series };
+}
+
+function niceMax(v) {
+  if (v <= 0) return 10;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+}
+
+function renderGrowthStats(data) {
+  const cities = cityAggregates(data).sort((a, b) => b.op - a.op).map(r => r.city);
+  if (statsCity && !cities.includes(statsCity)) statsCity = '';
+  const { points, series } = growthSeries(data);
+  const controls = statsFiltersHtml(data) + `
+    <div class="stats-controls">
+      <select id="statsCitySel">
+        <option value="">${T('stats-allcities')}</option>
+        ${cities.map(c => `<option value="${esc(c)}" ${c === statsCity ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+      </select>
+      ${series.length > 1 ? `<span class="stats-legend">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</span>` : ''}
+      <button class="stats-link" id="statsViewToggle">${T(statsShowTable ? 'stats-chart' : 'stats-table')}</button>
+    </div>`;
+  if (!series.length || series.every(s => s.values.every(v => v === 0))) {
+    statsBody.innerHTML = controls + `<div class="stats-busy">${T('stats-empty')}</div><div class="stats-note">${T(statsScopeAll ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+  } else if (statsShowTable) {
+    statsBody.innerHTML = controls + `
+      <table class="stats-table"><thead><tr><th>${T('stats-year')}</th>${series.map(s => `<th>${esc(s.name)}${lang === 'zh' ? ' (km)' : ' km'}</th>`).join('')}</tr></thead>
+      <tbody>${points.map((p, i) => `<tr><td>${esc(p.label)}</td>${series.map(s => `<td>${fmtKm(s.raw[i])}</td>`).join('')}</tr>`).reverse().join('')}</tbody></table>
+      <div class="stats-note">${T(statsScopeAll ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+  } else {
+    statsBody.innerHTML = controls + `<div class="stats-chart" id="statsChart"></div><div class="stats-note">${T(statsScopeAll ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+    drawGrowthChart(document.getElementById('statsChart'), points, series);
+  }
+  wireStatsFilters(data);
+  document.getElementById('statsCitySel').onchange = e => { statsCity = e.target.value; renderGrowthStats(data); };
+  document.getElementById('statsViewToggle').onclick = () => { statsShowTable = !statsShowTable; renderGrowthStats(data); };
+}
+
+function drawGrowthChart(el, points, series) {
+  const W = Math.max(260, el.clientWidth || 360), H = 210;
+  const m = { l: 44, r: 12, t: 10, b: 24 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, n = points.length;
+  // y axis on round steps (1, 2, 5 × 10ⁿ), about 4–6 ticks
+  const vmax = Math.max(1, ...series.flatMap(s => s.values));
+  const raw = vmax / 5, p10 = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p10;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p10;
+  const ymax = Math.ceil(vmax / step) * step;
+  const x = i => m.l + (n === 1 ? 0 : i * iw / (n - 1));
+  const y = v => m.t + ih - (v / ymax) * ih;
+  const yTicks = Array.from({ length: Math.round(ymax / step) + 1 }, (_, i) => i * step);
+  const xTicks = points.map((p, i) => i).filter(i => i < n - 1 && (TIME_START_YEAR + i) % 5 === 0);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const kmFmt = v => v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : String(Math.round(v));
+  const path = s => s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  // band between the operating line and the under-construction line stacked on it
+  const band = s => path(s) + s.base.map((v, i) => [i, v]).reverse().map(([i, v]) => `L${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('') + 'Z';
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T('stats-km'))}">
+      <g class="grid">${yTicks.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/>`).join('')}</g>
+      <g class="axis">
+        ${yTicks.map(v => `<text x="${m.l - 6}" y="${y(v) + 3}" text-anchor="end">${kmFmt(v)}</text>`).join('')}
+        ${xTicks.map(i => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${points[i].label}</text>`).join('')}
+      </g>
+      ${series.filter(s => s.stacked).map(s => `<path d="${band(s)}" fill="${s.color}" fill-opacity="0.16" stroke="none"/>`).join('')}
+      ${[...series.filter(s => s.base), ...series.filter(s => !s.base)]   /* under-construction lines first, so operating lines stay on top */
+        .map(s => `<path d="${path(s)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+      <line class="xhair" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" stroke="var(--muted2)" stroke-width="1" visibility="hidden"/>
+      ${series.map((s, k) => `<circle class="dot" data-k="${k}" r="4" fill="${s.color}" stroke="var(--panel2)" stroke-width="2" visibility="hidden"/>`).join('')}
+      <rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent" class="hit"/>
+    </svg>
+    <div class="stats-tip"></div>`;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.stats-tip'), xh = svg.querySelector('.xhair'), dots = svg.querySelectorAll('.dot');
+  const hide = () => { tip.style.display = 'none'; xh.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); };
+  const show = ev => {
+    const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) * (W / r.width);
+    const i = Math.max(0, Math.min(n - 1, Math.round((sx - m.l) / (iw / Math.max(1, n - 1)))));
+    xh.setAttribute('x1', x(i)); xh.setAttribute('x2', x(i)); xh.setAttribute('visibility', 'visible');
+    dots.forEach(d => { const s = series[d.dataset.k]; d.setAttribute('cx', x(i)); d.setAttribute('cy', y(s.values[i])); d.setAttribute('visibility', 'visible'); });
+    tip.innerHTML = `<b>${esc(points[i].label)}</b>` + series.map(s => `<div><i style="background:${s.color}"></i>${esc(s.name)}: ${fmtKm(s.raw[i])} ${KM()}</div>`).join('');
+    tip.style.display = 'block';
+    const px = x(i) * (r.width / W), tw = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(0, px + 10), r.width - tw) + 'px';
+    tip.style.top = '4px';
+  };
+  svg.addEventListener('pointermove', show);
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointerleave', hide);
+}
+
 // ── Diagnostics: whyHidden(objectId, layerKey?) in the browser console ──
 // Explains whether a feature is drawn at the current slider date / filters, and why not.
 async function whyHidden(oid, layerKey) {
@@ -2427,7 +3025,7 @@ async function auditTimeline() {
   return rows;
 }
 
-Object.assign(window, { toggleLineColor, toggleUrbanOnly, toggleStatus, toggleLayer, setLang, toggleSidebar, whyHidden, auditTimeline });
+Object.assign(window, { toggleLineColor, toggleUrbanOnly, toggleStatus, toggleLayer, resetFilters, setLang, toggleSidebar, whyHidden, auditTimeline });
 
 view.when(loadAll, e => { setLoad(T('loadErr')(e.message)); console.error(e); });
 
