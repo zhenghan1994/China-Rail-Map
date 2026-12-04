@@ -2739,7 +2739,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'TrackNumber', 'TotalTrackNumber'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = statsScopeAll ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
     }
@@ -2820,6 +2820,19 @@ function cityOf(layer, a) {
   return v == null || String(v).trim() === '' ? T('stats-unknown') : String(v).trim();
 }
 
+// Line length for statistics. Regional Line: a single track within a multi-track corridor counts
+// as its share of the corridor, multiplier = TotalTrackNumber null ? 1 : (TotalTrackNumber<=2 ? 1 : 2) * TrackNumber / TotalTrackNumber
+function statsKm(layer, k, a) {
+  const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
+  if (k !== 'intercitylines') return km;
+  const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
+  const tt = ttf ? a[ttf] : null;
+  if (tt == null) return km;
+  const m = (Number(tt) <= 2 ? 1 : 2) * Number(tf ? a[tf] : null) / Number(tt);
+  if (!Number.isFinite(m)) { console.warn('Track multiplier not computable', a); return 0; }
+  return km * m;
+}
+
 // Per system (SystemLocation), with a per-city (City) breakdown
 function cityAggregates(data) {
   const rows = new globalThis.Map();
@@ -2828,11 +2841,11 @@ function cityAggregates(data) {
   const sub = (r, c) => r.subs.get(c) || (r.subs.set(c, blank()), r.subs.get(c));
   for (const k of STATS_LINES) {
     if (!layerOn(k)) continue;
-    const layer = L[k], lf = fld(layer, 'Length');
+    const layer = L[k];
     for (const a of data[k]) {
       const g = statsGroupOf(k, a);
       if (!statusOn(g) || !modeOn(a)) continue;
-      const r = row(cityOf(layer, a)), sc = sub(r, subCityOf(layer, a)), km = Number(lf ? a[lf] : 0) || 0;
+      const r = row(cityOf(layer, a)), sc = sub(r, subCityOf(layer, a)), km = statsKm(layer, k, a);
       r.km[g] = (r.km[g] || 0) + km;  sc.km[g] = (sc.km[g] || 0) + km;
       if (a.Name) { r.lines.add(a.Name); sc.lines.add(a.Name); r.layerOf.set(a.Name, k); }
     }
@@ -2905,7 +2918,7 @@ function growthSeries(data) {
   for (const set of STATS_SETS) {
     const k = set.lines;
     if (!STATS_LINES.includes(k) || !layerOn(k)) continue;
-    const layer = L[k], lf = fld(layer, 'Length'), of = fld(layer, 'OpenDate'), cf = fld(layer, 'CloseDate'),
+    const layer = L[k], of = fld(layer, 'OpenDate'), cf = fld(layer, 'CloseDate'),
           sf = fld(layer, 'ConstructionStartDate');
     if (!of) continue;
     const feats = data[k].filter(a => {
@@ -2914,7 +2927,7 @@ function growthSeries(data) {
       if (sg === '其他') return timeT != null;           // 已停用 etc.: only while the time slider is on
       return sg === '运营中' || sg === '建设中' || statsStatusSel.has(sg);
     }).map(a => ({ od: toMs(a[of]), cd: cf ? toMs(a[cf]) : null, cs: sf ? toMs(a[sf]) : null,
-                   st: a.Status, km: Number(lf ? a[lf] : 0) || 0 }));
+                   st: a.Status, km: statsKm(layer, k, a) }));
     // Today: same status-led rule as the map's Today stop
     const todayState = f => {
       if ((f.cd != null && f.cd <= now) || f.st === '已停用') return null;
