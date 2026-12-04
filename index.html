@@ -4,6 +4,40 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>中国城市轨道交通网络 v3.4</title>
+<script>
+/* Runs before the ArcGIS library: reports load failures and script errors on screen (phones have no visible console) */
+(function () {
+  var shown = false, weak = false;
+  // weak = an opaque message ("Script error."); a later, more specific message may replace it
+  function show(msg, isWeak) {
+    if (shown && !(weak && !isWeak)) return;            // keep the first meaningful error
+    var el = document.getElementById('errBanner');
+    if (!el) { el = document.createElement('div'); el.id = 'errBanner'; el.className = 'err-banner err-fixed'; (document.body || document.documentElement).appendChild(el); }
+    el.textContent = '\u26a0 ' + msg;
+    el.hidden = false;
+    shown = true; weak = !!isWeak;
+  }
+  window.__showError = function (msg) { show(msg, false); };
+  window.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t !== window && t.tagName) {                // a resource failed: only scripts and stylesheets matter
+      if (t.tagName === 'SCRIPT' || (t.tagName === 'LINK' && t.rel === 'stylesheet' && /arcgis/.test(t.href)))
+        show('无法加载 / Failed to load: ' + (t.src || t.href));
+      return;
+    }
+    if (!e.message) return;
+    var opaque = /^Script error\.?$/.test(e.message) && !e.lineno;
+    show(e.message + (e.lineno ? ' (line ' + e.lineno + ')' : ''), opaque);
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    show('Error: ' + ((e.reason && (e.reason.message || e.reason)) || 'unknown'));
+  });
+  setTimeout(function () {
+    var st = document.getElementById('loadStatus');
+    if (st && st.style.display !== 'none' && st.textContent === '正在加载数据…') show('地图脚本未启动 / The map script did not start');
+  }, 25000);
+})();
+</script>
 <link rel="stylesheet" href="https://js.arcgis.com/4.30/esri/themes/dark/main.css"/>
 <script src="https://js.arcgis.com/4.30/"></script>
 <style>
@@ -210,6 +244,13 @@ header {
 
 .layer-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
 .urban-disabled { opacity: 0.35; pointer-events: none; }
+.err-banner {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 40;
+  max-width: calc(100% - 24px); background: #5c1d1d; border: 1px solid #b94a4a; color: #ffdede;
+  font-size: 12px; line-height: 1.5; padding: 6px 12px; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+}
+.err-banner[hidden] { display: none; }
+.err-banner.err-fixed { position: fixed; top: 96px; }
 .reset-btn {
   width: 100%; margin-bottom: 8px; padding: 5px 0; border-radius: 4px; cursor: pointer;
   background: transparent; border: 1px solid var(--border2); color: var(--muted2);
@@ -421,7 +462,10 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   font-family: inherit; font-size: 12px; background: var(--panel); color: var(--text);
   border: 1px solid var(--border2); border-radius: 4px; padding: 3px 6px; max-width: 220px;
 }
-.stats-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--text); flex-basis: 100%; order: 3; }
+.stats-legend {
+  display: grid; grid-auto-flow: column; justify-content: start; gap: 4px 20px;   /* one column per layer: 运营 above 在建 */
+  font-size: 11px; color: var(--text); flex-basis: 100%; order: 3;
+}
 .stats-legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; border-radius: 1px; }
 .stats-chart { position: relative; }
 .stats-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -636,6 +680,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
       <div class="map-popup-tip-container"><div class="map-popup-tip"></div></div>
     </div>
     <div class="map-tip" id="mapTip"></div>
+    <div class="err-banner" id="errBanner" hidden></div>
     <div class="stats-panel" id="statsPanel" hidden>
       <div class="stats-head">
         <span class="stats-title" data-i18n="stats-title">统计</span>
@@ -655,11 +700,13 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 </div>
 
 <script>
+if (typeof require === 'undefined') window.__showError && window.__showError('ArcGIS 地图库未加载 / The ArcGIS library did not load (js.arcgis.com)');
 require([
   "esri/Map",
   "esri/views/MapView",
   "esri/Basemap",
   "esri/layers/TileLayer",
+  "esri/layers/support/TileInfo",
   "esri/layers/FeatureLayer",
   "esri/PopupTemplate",
   "esri/symbols/CIMSymbol",
@@ -669,11 +716,14 @@ require([
   "esri/arcade",
   "esri/core/reactiveUtils"
 ], function(
-  Map, MapView, Basemap, TileLayer, FeatureLayer, PopupTemplate,
+  Map, MapView, Basemap, TileLayer, TileInfo, FeatureLayer, PopupTemplate,
   CIMSymbol, SimpleMarkerSymbol, ScaleBar, TimeSlider, arcade, reactiveUtils
 ) {
 
 const BASE = 'https://services7.arcgis.com/m6uLpqj7MgjPU371/arcgis/rest/services/Mainland/FeatureServer';
+
+// ── Show problems on screen (useful on phones, which have no visible console) ──
+const showError = msg => window.__showError && window.__showError(msg);
 
 // ═════════════════════════════════════════════════════════
 // i18n
@@ -697,14 +747,15 @@ const STRINGS = {
     'stats-f-scope': '范围', 'stats-scope-view': '当前视图', 'stats-scope-all': '全部', 'stats-all': '全部',
     'stats-note-city-all': (tab) => `统计包含全部“${tab}”，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
     'stats-note-growth-all': '统计数据随筛选设定变化，各年里程数据基于各年底运营里程。',
-    'stats-f-status': '状态', 'stats-f-mode': '类型', 'stats-other': '已停用等',
+    'stats-f-status': '状态', 'stats-f-mode': '类型',
     'stats-km-运营中': '运营 (km)', 'stats-km-建设中': '在建 (km)', 'stats-km-规划中': '规划 (km)', 'stats-km-已停工': '停工 (km)', 'stats-km-其他': '其他 (km)',
     'stats-btn': '统计', 'stats-title': '统计', 'stats-tab-city': '按系统', 'stats-tab-growth': '增长趋势',
     'stats-view': '当前视图', 'stats-at': '日期',
     'stats-city': '系统', 'stats-opkm': '运营 (km)', 'stats-lines': '线路', 'stats-stations': '车站', 'stats-uckm': '在建 (km)',
     'stats-total': '合计', 'stats-unknown': '(未注明)', 'stats-busy': '计算中…', 'stats-empty': '没有符合筛选条件的线路。',
     'stats-allcities': '视图内全部系统',
-    'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
+    'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
+    'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-table': '表格', 'stats-chart': '图表', 'stats-year': '年份', 'stats-km': '运营里程 (km)',
     'stats-note-city': (tab) => `统计仅包含当前地图视图内的“${tab}”，视图边界相交的线路按全长计入，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
     'stats-note-growth': '统计数据随地图视图与筛选设定变化，各年里程数据基于各年底运营里程。',
@@ -755,14 +806,15 @@ const STRINGS = {
     'stats-f-scope': 'Scope', 'stats-scope-view': 'Current view', 'stats-scope-all': 'All', 'stats-all': 'all',
     'stats-note-city-all': (tab) => `All of “${tab}” is counted. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth-all': 'Km of lines in operation at each year-end. Follows the layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
-    'stats-f-status': 'Status', 'stats-f-mode': 'Mode', 'stats-other': 'Closed & other',
+    'stats-f-status': 'Status', 'stats-f-mode': 'Mode',
     'stats-km-运营中': 'Operating km', 'stats-km-建设中': 'Under const. km', 'stats-km-规划中': 'Planned km', 'stats-km-已停工': 'Abandoned km', 'stats-km-其他': 'Other km',
     'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
     'stats-view': 'current view', 'stats-at': 'date',
     'stats-city': 'System', 'stats-opkm': 'Operating km', 'stats-lines': 'Lines', 'stats-stations': 'Stations', 'stats-uckm': 'Under const. km',
     'stats-total': 'Total', 'stats-unknown': '(not set)', 'stats-busy': 'Calculating…', 'stats-empty': 'No lines match the filters.',
     'stats-allcities': 'All systems in view',
-    'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
+    'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
+    'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-table': 'Table', 'stats-chart': 'Chart', 'stats-year': 'Year', 'stats-km': 'Operating km',
     'stats-note-city': (tab) => `Only “${tab}” within the current map view is counted; lines crossing the view edge count in full. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth': 'Km of lines in operation at each year-end. Follows the map view and layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
@@ -1405,7 +1457,7 @@ function toMs(v) {
 //  Planned (规划中) and abandoned (已停工) features follow their status toggles, which are off by default.
 //  WHEN it appears (dates): from OpenDate (or ConstructionStartDate, lines only) until CloseDate;
 //    no dates at all → always shown; only a CloseDate → shown until it closes;
-//    a line opening after today with no ConstructionStartDate → shown at the "today" stop
+//    no ConstructionStartDate → shown only once its OpenDate has passed
 //    at the "today" stop, Status 建设中 is always shown as under construction (any layer, dates or not)
 //  HOW it is drawn:
 //    if OpenDate is set:                 OpenDate > T → under construction, else → open
@@ -1419,19 +1471,24 @@ function statusAt(p, key) {
   if ((sg0 === '规划中' || sg0 === '已停工') && !visStatus[sg0]) return null;
   const of = openField[key], cf = closeField[key], sf = consField[key];
   const cd = cf ? toMs(p[cf]) : null;
-  if (cd != null && cd <= timeT) return null;                                   // already closed
-  if (timeT >= sliderNow.getTime() && p.Status === '建设中') return '建设中';      // at "today": 建设中 always shows as under construction
   const od = of ? toMs(p[of]) : null;
-  let cs = sf ? toMs(p[sf]) : null;
-  if (cs == null && sf && od != null && od > sliderNow.getTime()) cs = sliderNow.getTime();
+  const cs = sf ? toMs(p[sf]) : null;
+  // ── Today stop: status-led rule
+  if (timeT >= sliderNow.getTime()) {
+    if ((cd != null && cd <= timeT) || p.Status === '已停用') return null;
+    if (p.Status === '运营中') return (od != null && od > timeT) ? '建设中' : '运营中';   // missing OpenDate counts as open
+    if (p.Status === '建设中' || p.Status === '未使用' || (cs != null && cs <= timeT)) return '建设中';   // 未使用: same as 建设中
+    return null;
+  }
+  // ── Past dates: the dates decide
+  if (cd != null && cd <= timeT) return null;                                   // already closed
   let ds;                                                                        // date state
   if (od != null && od <= timeT)               ds = '运营中';
   else if (cs != null && cs <= timeT)          ds = '建设中';
   else if (od == null && cs == null)           ds = cd != null ? '运营中' : 'nodate';
-  else return null;                                                              // not started yet
-  const csSet = sf ? toMs(p[sf]) != null : false;          // a real ConstructionStartDate (not the 'today' fill-in)
+  else return null;                                                              // not started yet (no construction date → shown once open)
   if (od != null) return od > timeT ? '建设中' : '运营中';
-  if (csSet)      return '建设中';
+  if (cs != null) return '建设中';
   const sg = statusGroup(p.Status);
   if (sg !== '其他') return sg;
   return ds === 'nodate' ? null : '运营中';
@@ -1452,23 +1509,30 @@ if (st0 == '远期规划' || st0 == '远景规划') { return null; }
 ${visStatus['规划中'] ? '' : "if (st0 == '规划中') { return null; }"}
 ${visStatus['已停工'] ? '' : "if (st0 == '已停工') { return null; }"}
 `;
-  a += cf ? `var cd = toD($feature['${cf}']);\nif (!IsEmpty(cd) && cd <= T) { return null; }\n` : `var cd = null;\n`;
+  a += cf ? `var cd = toD($feature['${cf}']);\n` : `var cd = null;\n`;
   a += of ? `var od = toD($feature['${of}']);\n` : `var od = null;\n`;
-  a += sf ? `var cs = toD($feature['${sf}']);\nif (IsEmpty(cs) && !IsEmpty(od) && od > TODAY) { cs = TODAY; }\n` : `var cs = null;\n`;
-  a += `var ds = null;
-if (T >= TODAY && st0 == '建设中') { ds = 'uc-today'; }
-else if (!IsEmpty(od) && od <= T) { ds = '运营中'; }
-else if (!IsEmpty(cs) && cs <= T) { ds = '建设中'; }
-else if (IsEmpty(od) && IsEmpty(cs)) { ds = IIf(IsEmpty(cd), 'nodate', '运营中'); }
-if (IsEmpty(ds)) { return null; }
-var g = null;
-if (ds == 'uc-today') { g = '建设中'; }
-else if (!IsEmpty(od)) { g = IIf(od > T, '建设中', '运营中'); }
-else if (!IsEmpty(cs)) { g = '建设中'; }
-else {
-  var sg = grp(st0);
-  if (sg != '其他') { g = sg; }
-  else if (ds != 'nodate') { g = '运营中'; }
+  a += sf ? `var cs = toD($feature['${sf}']);\n` : `var cs = null;\n`;
+  a += `var g = null;
+if (T >= TODAY) {
+  // Today stop: status-led rule
+  if ((!IsEmpty(cd) && cd <= T) || st0 == '已停用') { return null; }
+  if (st0 == '运营中') { g = IIf(!IsEmpty(od) && od > T, '建设中', '运营中'); }
+  else if (st0 == '建设中' || st0 == '未使用' || (!IsEmpty(cs) && cs <= T)) { g = '建设中'; }
+} else {
+  // Past dates: the dates decide
+  if (!IsEmpty(cd) && cd <= T) { return null; }
+  var ds = null;
+  if (!IsEmpty(od) && od <= T) { ds = '运营中'; }
+  else if (!IsEmpty(cs) && cs <= T) { ds = '建设中'; }
+  else if (IsEmpty(od) && IsEmpty(cs)) { ds = IIf(IsEmpty(cd), 'nodate', '运营中'); }
+  if (IsEmpty(ds)) { return null; }
+  if (!IsEmpty(od)) { g = IIf(od > T, '建设中', '运营中'); }
+  else if (!IsEmpty(cs)) { g = '建设中'; }
+  else {
+    var sg = grp(st0);
+    if (sg != '其他') { g = sg; }
+    else if (ds != 'nodate') { g = '运营中'; }
+  }
 }
 if (IsEmpty(g)) { return null; }`;
   return a;
@@ -1488,10 +1552,12 @@ const ready = { lines: false, natlines: false, intercitylines: false, stations: 
 // ═════════════════════════════════════════════════════════
 // Map, view, layers
 // ═════════════════════════════════════════════════════════
-const imagery = new TileLayer({
-  url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
-  opacity: 0.7,
-});
+// World Imagery, with Esri's alternate host as a fallback if the first one fails or doesn't answer
+const IMAGERY_URLS = [
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+  'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+];
+const imagery = new TileLayer({ url: IMAGERY_URLS[0], opacity: 0.7 });
 const map = new Map({
   basemap: new Basemap({ baseLayers: [imagery], title: 'World Imagery', id: 'world-imagery' }),
 });
@@ -1535,7 +1601,9 @@ const view = new MapView({
   center: [120.85, 31.06],
   zoom: 11,
   background: { color: [221, 221, 221, 1] },     // Leaflet container grey under the 70% imagery
-  constraints: { maxZoom: 18, rotationEnabled: false },
+  // Web Mercator and zoom levels set here, so the map doesn't wait for the imagery service to start
+  spatialReference: { wkid: 102100 },
+  constraints: { lods: TileInfo.create({ spatialReference: { wkid: 102100 }, numLODs: 24 }).lods, maxZoom: 18, rotationEnabled: false },
   ui: { components: ['attribution', 'zoom'] },
   popupEnabled: false,                            // our own popup is used instead (see openMapPopup)
 });
@@ -2376,6 +2444,7 @@ async function searchLayer(layer, q) {
     .map(f => ({ properties: f.attributes, geometry: { coordinates: [f.geometry.x, f.geometry.y] } }))
     .filter(f => {
       const p = f.properties;
+      if (timeT == null && (isHidden(p) || statusGroup(p.Status) === '其他')) return false;   // 已停用 etc.: slider only
       return (p.Name && p.Name.includes(q)) ||
              (p.English_Name && p.English_Name.toLowerCase().includes(ql));
     });
@@ -2474,9 +2543,13 @@ function setLang(l) {
 // ═════════════════════════════════════════════════════════
 // Start-up
 // ═════════════════════════════════════════════════════════
+let loadWatchdog = null;
 function setLoad(msg) {
   const el = document.getElementById('loadStatus');
   el.textContent = msg;
+  clearTimeout(loadWatchdog);
+  if (msg && !msg.startsWith('⚠')) loadWatchdog = setTimeout(() => showError(`${lang === 'zh' ? '加载缓慢，卡在：' : 'Loading is stuck at: '}${msg}`), 30000);
+  if (msg && msg.startsWith('⚠')) showError(msg.replace(/^⚠\s*/, ''));
   el.style.display = msg ? '' : 'none';
   document.getElementById('loadingBar').classList.toggle('active', !!msg && !msg.includes('✓'));
 }
@@ -2567,15 +2640,17 @@ const statsPanel = document.getElementById('statsPanel');
 const statsBody  = document.getElementById('statsBody');
 let statsTab = 'city', statsSort = { col: '运营中', dir: -1 }, statsCity = '', statsShowTable = false;
 // Panel's own filters (independent of the map's status / service-type toggles)
-const STATS_GROUPS = ['运营中', '建设中', '规划中', '已停工', '其他'];
+// 已停用 and other statuses outside these groups are only ever shown while the time slider is on
+// (there they count by their dates, through statusAt)
+const STATS_GROUPS = ['运营中', '建设中', '规划中', '已停工'];
 let statsExpanded = new Set();     // cities whose line list is open
 let statsStatusSel = null;          // Set of status groups; initialised from the map's status toggles on first open
 let statsScopeAll = true;          // true = whole layer (default), false = current map view only
 let statsModeSel = null;            // Set of service types; null = all
 // One layer per tab (lines + their stations). A national-rail tab can be added here later.
 const STATS_SETS = [
-  { id: 'metro',    label: 'stats-set-metro',    lines: 'lines',          stations: 'stations' },
-  { id: 'regional', label: 'stats-set-regional', lines: 'intercitylines', stations: 'intercitystations' },
+  { id: 'metro',    label: 'stats-set-metro',    short: 'stats-short-metro',    lines: 'lines',          stations: 'stations' },
+  { id: 'regional', label: 'stats-set-regional', short: 'stats-short-regional', lines: 'intercitylines', stations: 'intercitystations' },
 ];
 let statsSet = STATS_SETS[0];
 let STATS_LINES = [statsSet.lines], STATS_STNS = [statsSet.stations];
@@ -2643,7 +2718,7 @@ const modeOf = a => a.ServiceType || a.Service || '';
 const modeOn = a => !statsModeSel || statsModeSel.has(modeOf(a));
 const statusOn = g => g != null && statsStatusSel.has(g);
 const modeLabel = m => m ? (lang === 'zh' ? (SVC_DISPLAY[m] || STRINGS.zh.svc[m] || m) : (STRINGS.en.svc[m] || m)) : T('stats-unknown');
-const groupLabel = g => T({ '运营中': 'op', '建设中': 'uc', '规划中': 'pl', '已停工': 'ab', '其他': 'stats-other' }[g]);
+const groupLabel = g => T({ '运营中': 'op', '建设中': 'uc', '规划中': 'pl', '已停工': 'ab' }[g]);
 
 // Fetch the features in the current view once per extent; filters are applied client-side
 // Features of one layer set (lines + stations), for the whole layer or the current view; cached
@@ -2718,7 +2793,7 @@ function wireStatsFilters(data) {
     }
     if (b.dataset.kind === 'status') {
       if (GROUPS.includes(v)) { toggleStatus(v); }            // same filter as the map's status toggles
-      else statsStatusSel.has(v) ? statsStatusSel.delete(v) : statsStatusSel.add(v);   // 已停用等: statistics only
+      else statsStatusSel.has(v) ? statsStatusSel.delete(v) : statsStatusSel.add(v);
     } else {
       if (!statsModeSel) statsModeSel = new Set([...statsBody.querySelectorAll('.stats-chip[data-kind="mode"]')].map(x => x.dataset.v));
       statsModeSel.has(v) ? statsModeSel.delete(v) : statsModeSel.add(v);
@@ -2727,16 +2802,8 @@ function wireStatsFilters(data) {
   });
 }
 
-// City field: named SystemLocation, or aliased 系统城市 (whichever the layer has)
-const cityFieldCache = new WeakMap();
-function cityField(layer) {
-  if (!cityFieldCache.has(layer)) {
-    const f = layer.fields.find(f => f.name.toLowerCase() === 'systemlocation')
-           || layer.fields.find(f => (f.alias || '').trim() === '系统城市');
-    cityFieldCache.set(layer, f ? f.name : undefined);
-  }
-  return cityFieldCache.get(layer);
-}
+// System (系统) and city (地级市) come from the SystemLocation and City fields on every line and station layer
+const cityField = layer => findField(layer, 'SystemLocation');
 // City a feature lies in (City field). Values with several cities ("A|B") are kept as they are for now.
 function subCityOf(layer, a) {
   const f = fld(layer, 'City');
@@ -2840,20 +2907,25 @@ function growthSeries(data) {
     const feats = data[k].filter(a => {
       if (!modeOn(a) || isHidden(a) || (statsCity && cityOf(layer, a) !== statsCity)) return false;
       const sg = statusGroup(a.Status);
+      if (sg === '其他') return timeT != null;           // 已停用 etc.: only while the time slider is on
       return sg === '运营中' || sg === '建设中' || statsStatusSel.has(sg);
     }).map(a => ({ od: toMs(a[of]), cd: cf ? toMs(a[cf]) : null, cs: sf ? toMs(a[sf]) : null,
-                   uc: a.Status === '建设中', km: Number(lf ? a[lf] : 0) || 0 }));
-    const isOp = (f, p) => f.od != null && f.od <= p.t && (f.cd == null || f.cd > p.t) && !(p.today && f.uc);
-    const isUc = (f, p) => {
-      if (f.cd != null && f.cd <= p.t) return false;
-      if (p.today && f.uc) return true;                                   // 建设中 at today
-      if (f.od != null && f.od <= p.t) return false;                      // already open
-      if (f.cs != null) return f.cs <= p.t;                               // construction has started
-      return p.today && f.od != null && f.od > p.t;                       // opens later, start unknown: today only
+                   st: a.Status, km: Number(lf ? a[lf] : 0) || 0 }));
+    // Today: same status-led rule as the map's Today stop
+    const todayState = f => {
+      if ((f.cd != null && f.cd <= now) || f.st === '已停用') return null;
+      if (f.st === '运营中') return (f.od != null && f.od > now) ? 'uc' : 'op';
+      if (f.st === '建设中' || f.st === '未使用' || (f.cs != null && f.cs <= now)) return 'uc';
+      return null;
     };
+    // Past year-ends: the dates decide
+    const isOp = (f, p) => p.today ? todayState(f) === 'op'
+      : f.od != null && f.od <= p.t && (f.cd == null || f.cd > p.t);
+    const isUc = (f, p) => p.today ? todayState(f) === 'uc'
+      : (f.cd == null || f.cd > p.t) && !(f.od != null && f.od <= p.t) && f.cs != null && f.cs <= p.t;
     const op = points.map(p => feats.reduce((sum, f) => sum + (isOp(f, p) ? f.km : 0), 0));
     const uc = points.map(p => feats.reduce((sum, f) => sum + (isUc(f, p) ? f.km : 0), 0));
-    const first = set === STATS_SETS[0], name = T(set.label);
+    const first = set === STATS_SETS[0], name = T(set.short);   // shorter name in the chart (城市轨道)
     const base = showOp ? op : op.map(() => 0);
     if (showOp) series.push({ key: k, name: `${name} · ${T('stats-s-op')}`, color: first ? 'var(--s1)' : 'var(--s2)', raw: op, values: op });
     if (showUc) series.push({ key: k + '-uc', name: `${name} · ${T('stats-s-uc')}`, color: first ? 'var(--s1l)' : 'var(--s2l)',
@@ -2878,7 +2950,7 @@ function renderGrowthStats(data) {
         <option value="">${T('stats-allcities')}</option>
         ${cities.map(c => `<option value="${esc(c)}" ${c === statsCity ? 'selected' : ''}>${esc(c)}</option>`).join('')}
       </select>
-      ${series.length > 1 ? `<span class="stats-legend">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</span>` : ''}
+      ${series.length > 1 ? `<span class="stats-legend" style="grid-template-rows:repeat(${Math.max(1, series.filter(x => x.key === series[0].key.replace(/-uc$/, '') || x.key === series[0].key.replace(/-uc$/, '') + '-uc').length)}, auto)">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</span>` : ''}
       <button class="stats-link" id="statsViewToggle">${T(statsShowTable ? 'stats-chart' : 'stats-table')}</button>
     </div>`;
   if (!series.length || series.every(s => s.values.every(v => v === 0))) {
@@ -3027,7 +3099,21 @@ async function auditTimeline() {
 
 Object.assign(window, { toggleLineColor, toggleUrbanOnly, toggleStatus, toggleLayer, resetFilters, setLang, toggleSidebar, whyHidden, auditTimeline });
 
-view.when(loadAll, e => { setLoad(T('loadErr')(e.message)); console.error(e); });
+// Load the rail data straight away; it doesn't depend on the basemap
+loadAll();
+
+// Basemap fallback: try the alternate host if the imagery fails or hasn't loaded within 8 s
+(function imageryFallback() {
+  let switched = false;
+  const swap = reason => {
+    if (switched || imagery.loaded) return;
+    switched = true;
+    console.warn('World Imagery unavailable (' + reason + '), trying alternate host');
+    map.basemap = new Basemap({ baseLayers: [new TileLayer({ url: IMAGERY_URLS[1], opacity: 0.7 })], title: 'World Imagery', id: 'world-imagery-alt' });
+  };
+  imagery.load().catch(e => swap(e && e.message || 'error'));
+  setTimeout(() => swap('timeout'), 8000);
+})();
 
 }); // end require
 </script>
