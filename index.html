@@ -72,6 +72,7 @@ body {
   background: var(--bg);
   color: var(--text);
   height: 100vh;
+  height: 100dvh;   /* visible height on phones, so the bottom isn't hidden behind the browser toolbar */
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -527,7 +528,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   .main { position: relative; }
   .sidebar, .sidebar.collapsed {
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 1500;
-    width: auto; max-height: 58vh; opacity: 1;
+    width: auto; max-height: 58vh; max-height: 58dvh; opacity: 1;
     border-right: none; border-top: 1px solid var(--border2);
     border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,0.55);
     transition: transform 0.25s ease;
