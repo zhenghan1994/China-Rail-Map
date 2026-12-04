@@ -458,6 +458,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-table th:first-child, .stats-table td:first-child { text-align: left; }
 .stats-table th { color: var(--muted2); font-weight: 500; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--panel2); }
 .stats-table th.sorted { color: var(--text); }
+.stats-table thead th { white-space: pre-line; vertical-align: bottom; line-height: 1.25; }
 .stats-table td { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; }
 .stats-table td:first-child { font-family: 'PingFang SC', 'Noto Sans SC', sans-serif; font-size: 11px; }
 .stats-table tr.total td { color: var(--text); font-weight: 600; border-bottom: 1px solid var(--border2); }
@@ -811,7 +812,7 @@ const STRINGS = {
     'stats-note-city-all': (tab) => `All of “${tab}” is counted. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth-all': 'Km of lines in operation at each year-end. Follows the layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
     'stats-f-status': 'Status', 'stats-f-mode': 'Mode',
-    'stats-km-运营中': 'Operating km', 'stats-km-建设中': 'Under const. km', 'stats-km-规划中': 'Planned km', 'stats-km-已停工': 'Abandoned km', 'stats-km-其他': 'Other km',
+    'stats-km-运营中': 'Operating\nkm', 'stats-km-建设中': 'Under const.\nkm', 'stats-km-规划中': 'Planned\nkm', 'stats-km-已停工': 'Abandoned\nkm', 'stats-km-其他': 'Other\nkm',
     'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
     'stats-view': 'current view', 'stats-at': 'date',
     'stats-city': 'System', 'stats-opkm': 'Operating km', 'stats-lines': 'Lines', 'stats-stations': 'Stations', 'stats-uckm': 'Under const. km',
