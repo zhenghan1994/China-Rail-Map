@@ -2821,14 +2821,14 @@ function cityOf(layer, a) {
 }
 
 // Line length for statistics. Regional Line: a single track within a multi-track corridor counts
-// as its share of the corridor, multiplier = TotalTrackNumber null ? 1 : (TotalTrackNumber<=2 ? 1 : 2) * TrackNumber / TotalTrackNumber
+// as its share of the corridor, multiplier = (TotalTrackNumber or TrackNumber null) ? 1 : (TotalTrackNumber<=2 ? 1 : 2) * TrackNumber / TotalTrackNumber
 function statsKm(layer, k, a) {
   const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
   if (k !== 'intercitylines') return km;
   const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
-  const tt = ttf ? a[ttf] : null;
-  if (tt == null) return km;
-  const m = (Number(tt) <= 2 ? 1 : 2) * Number(tf ? a[tf] : null) / Number(tt);
+  const tt = ttf ? a[ttf] : null, tn = tf ? a[tf] : null;
+  if (tt == null || tn == null) return km;
+  const m = (Number(tt) <= 2 ? 1 : 2) * Number(tn) / Number(tt);
   if (!Number.isFinite(m)) { console.warn('Track multiplier not computable', a); return 0; }
   return km * m;
 }
