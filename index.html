@@ -592,7 +592,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
         <div class="status-row" onclick="toggleLineColor()">
           <div class="layer-swatch" style="background:linear-gradient(90deg,#e05c5c,#4f8ef7,#4fc3a1);border-radius:2px"></div>
           <span class="status-label" data-i18n="linecolor">线路配色</span>
-          <div class="tog" id="tog-linecolor"></div>
+          <div class="tog on" id="tog-linecolor"></div>
         </div>
         <div class="status-row" onclick="toggleUrbanOnly()">
           <div class="layer-swatch" style="background:linear-gradient(90deg,#E6E600,#0070FF,#FFAA00);border-radius:2px"></div>
@@ -1546,7 +1546,7 @@ if (T >= TODAY) {
 if (IsEmpty(g)) { return null; }`;
   return a;
 }
-let useLineColor = false;
+let useLineColor = true;
 
 const visGroups   = () => GROUPS.filter(g => visStatus[g]);
 const visSvcList  = () => Object.keys(visService).filter(t => visService[t]);
