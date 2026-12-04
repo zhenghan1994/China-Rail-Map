@@ -3131,6 +3131,8 @@ Object.assign(window, { toggleLineColor, toggleUrbanOnly, toggleStatus, toggleLa
 
 // Load the rail data straight away; it doesn't depend on the basemap
 loadAll();
+// Large screens: statistics panel open from the start
+if (window.matchMedia('(min-width: 901px)').matches) openStats();
 
 // Basemap fallback: try the alternate host if the imagery fails or hasn't loaded within 8 s
 (function imageryFallback() {
