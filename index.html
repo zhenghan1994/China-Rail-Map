@@ -2745,7 +2745,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'TrackNumber', 'TotalTrackNumber'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = statsScopeAll ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
     }
@@ -2828,7 +2828,14 @@ function cityOf(layer, a) {
 
 // Line length for statistics. Regional Line: a single track within a multi-track corridor counts
 // as its share of the corridor, multiplier = (TotalTrackNumber or TrackNumber null) ? 1 : (TotalTrackNumber<=2 ? 1 : 2) * TrackNumber / TotalTrackNumber
+// Interlining = 1 (Yes): a segment/station shared with another route; left out of system distance and
+// station counts (the duplicate stays in the data so each route's own length is still complete)
+function interlined(layer, a) {
+  const f = fld(layer, 'Interlining');
+  return !!f && a[f] != null && Number(a[f]) === 1;
+}
 function statsKm(layer, k, a) {
+  if (interlined(layer, a)) return 0;
   const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
   if (k !== 'intercitylines') return km;
   const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
@@ -2861,7 +2868,7 @@ function cityAggregates(data) {
     const layer = L[k];
     for (const a of data[k]) {
       const g = statsGroupOf(k, a);
-      if (!statusOn(g) || !modeOn(a) || !a.Name) continue;
+      if (!statusOn(g) || !modeOn(a) || !a.Name || interlined(layer, a)) continue;
       const r = row(cityOf(layer, a));
       r.stns.add(a.Name); sub(r, subCityOf(layer, a)).stns.add(a.Name);
     }
