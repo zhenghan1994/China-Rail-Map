@@ -18,6 +18,10 @@
     shown = true; weak = !!isWeak;
   }
   window.__showError = function (msg) { show(msg, false); };
+  window.__clearError = function () {                   // after a successful recovery
+    shown = false; weak = false;
+    var el = document.getElementById('errBanner'); if (el) el.hidden = true;
+  };
   window.addEventListener('error', function (e) {
     var t = e.target;
     if (t && t !== window && t.tagName) {                // a resource failed: only scripts and stylesheets matter
@@ -700,7 +704,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 </div>
 
 <script>
-if (typeof require === 'undefined') window.__showError && window.__showError('ArcGIS 地图库未加载 / The ArcGIS library did not load (js.arcgis.com)');
+function __startMap() {
 require([
   "esri/Map",
   "esri/views/MapView",
@@ -3116,6 +3120,22 @@ loadAll();
 })();
 
 }); // end require
+}
+
+// Start the map. If the ArcGIS library came back unusable (e.g. a bad cached copy), fetch a fresh copy once.
+(function boot() {
+  if (typeof require === 'function') return __startMap();
+  const fail = () => window.__showError && window.__showError('ArcGIS 地图库未加载 / The ArcGIS library did not load (js.arcgis.com)');
+  const sc = document.createElement('script');
+  sc.src = 'https://js.arcgis.com/4.30/?reload=' + Date.now();          // new address → bypasses the cache
+  sc.onload = () => {
+    if (typeof require !== 'function') return fail();
+    window.__clearError && window.__clearError();       // the bad first copy may have raised an error
+    __startMap();
+  };
+  sc.onerror = fail;
+  document.head.appendChild(sc);
+})();
 </script>
 </body>
 </html>
