@@ -762,6 +762,10 @@ const STRINGS = {
     'stats-allcities': '视图内全部系统',
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
+    'stats-set-national': '国家铁路', 'stats-short-national': '国家铁路', 'stats-tab-prov': '按省份', 'stats-prov': '省份',
+    'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '已开启“隐藏国铁线路”，关闭后可查看国家铁路统计。',
+    'stats-note-prov-all': '统计包含全部“国家铁路”，按所在省份汇总，状态与类型以上方筛选为准。合计中的线路与车站按名称去重。',
+    'stats-note-prov': '统计仅包含当前地图视图内的“国家铁路”，视图边界相交的线路按全长计入，按所在省份汇总，状态与类型以上方筛选为准。合计中的线路与车站按名称去重。',
     'stats-table': '表格', 'stats-chart': '图表', 'stats-year': '年份', 'stats-km': '运营里程 (km)',
     'stats-note-city': (tab) => `统计仅包含当前地图视图内的“${tab}”，视图边界相交的线路按全长计入，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
     'stats-note-growth': '统计数据随地图视图与筛选设定变化，各年里程数据基于各年底运营里程。',
@@ -821,6 +825,10 @@ const STRINGS = {
     'stats-allcities': 'All systems in view',
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
+    'stats-set-national': 'National Rail', 'stats-short-national': 'National Rail', 'stats-tab-prov': 'By province', 'stats-prov': 'Province',
+    'stats-allprov': 'All provinces in view', 'stats-nat-excluded': 'Exclude National Rail is on. Turn it off to see national rail statistics.',
+    'stats-note-prov-all': 'All of “National Rail” is counted, grouped by province; status and mode come from the filters above. In the total, lines and stations are counted once each by name.',
+    'stats-note-prov': 'Only “National Rail” within the current map view is counted; lines crossing the view edge count in full. Grouped by province; status and mode come from the filters above. In the total, lines and stations are counted once each by name.',
     'stats-table': 'Table', 'stats-chart': 'Chart', 'stats-year': 'Year', 'stats-km': 'Operating km',
     'stats-note-city': (tab) => `Only “${tab}” within the current map view is counted; lines crossing the view edge count in full. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth': 'Km of lines in operation at each year-end. Follows the map view and layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
@@ -2661,18 +2669,28 @@ let statsExpanded = new Set();     // cities whose line list is open
 let statsStatusSel = null;          // Set of status groups; initialised from the map's status toggles on first open
 let statsScopeAll = true;          // true = whole layer (default), false = current map view only
 let statsModeSel = null;            // Set of service types; null = defaults (all but SVC_DEFAULT_OFF)
-// One layer per tab (lines + their stations). A national-rail tab can be added here later.
+// One layer per tab (lines + their stations).
+// National rail is grouped by province (State) rather than by system: its segments are split at provincial borders.
 const STATS_SETS = [
   { id: 'metro',    label: 'stats-set-metro',    short: 'stats-short-metro',    lines: 'lines',          stations: 'stations' },
   { id: 'regional', label: 'stats-set-regional', short: 'stats-short-regional', lines: 'intercitylines', stations: 'intercitystations' },
+  { id: 'national', label: 'stats-set-national', short: 'stats-short-national', lines: 'natlines',       stations: 'natstations', byProvince: true },
 ];
+const URBAN_SETS = STATS_SETS.filter(x => !x.byProvince);   // 增长趋势 for metro / regional: one shared chart
+const byProv = () => !!statsSet.byProvince;
 let statsSet = STATS_SETS[0];
 let STATS_LINES = [statsSet.lines], STATS_STNS = [statsSet.stations];
 function setStatsSet(id) {
   statsSet = STATS_SETS.find(x => x.id === id) || STATS_SETS[0];
   STATS_LINES = [statsSet.lines]; STATS_STNS = [statsSet.stations];
   statsCity = ''; statsModeSel = null; statsExpanded = new Set();
-  document.querySelectorAll('#statsSets button').forEach(b => b.classList.toggle('active', b.dataset.set === statsSet.id));
+  markStatsSets();
+}
+// In 增长趋势, metro and regional share one chart, so both tabs light up together
+function markStatsSets() {
+  const growthUrban = statsTab === 'growth' && !statsSet.byProvince;
+  document.querySelectorAll('#statsSets button').forEach(b => b.classList.toggle('active',
+    b.dataset.set === statsSet.id || (growthUrban && URBAN_SETS.some(x => x.id === b.dataset.set))));
 }
 document.getElementById('statsSets').innerHTML = STATS_SETS.map(x =>
   `<button data-set="${x.id}" data-i18n="${x.label}" class="${x === statsSet ? 'active' : ''}">${T(x.label)}</button>`).join('');
@@ -2688,6 +2706,7 @@ view.ui.add(statsBtn, 'top-right');
 document.getElementById('statsClose').onclick = closeStats;
 statsPanel.querySelectorAll('.stats-views button').forEach(b => b.onclick = () => {
   statsTab = b.dataset.tab;
+  statsCity = '';
   statsPanel.querySelectorAll('.stats-views button').forEach(x => x.classList.toggle('active', x === b));
   renderStats();
 });
@@ -2750,7 +2769,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = statsScopeAll ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
     }
@@ -2769,10 +2788,13 @@ let statsGen = 0;
 async function renderStats() {
   if (statsPanel.hidden) return;
   const gen = ++statsGen;
-  // 按系统: one layer per tab. 增长趋势: metro and regional together, one line each.
-  const sets = statsTab === 'growth' ? STATS_SETS : [statsSet];
+  // 按系统 / 按省份: one layer per tab. 增长趋势: metro and regional together (one line each); national on its own.
+  const sets = statsTab === 'growth' && !statsSet.byProvince ? URBAN_SETS : [statsSet];
   STATS_LINES = sets.map(x => x.lines); STATS_STNS = sets.map(x => x.stations);
-  document.getElementById('statsSets').style.display = statsTab === 'growth' ? 'none' : '';
+  markStatsSets();
+  const cityTabBtn = statsPanel.querySelector('.stats-views button[data-tab="city"]');
+  cityTabBtn.setAttribute('data-i18n', byProv() ? 'stats-tab-prov' : 'stats-tab-city');
+  cityTabBtn.textContent = T(byProv() ? 'stats-tab-prov' : 'stats-tab-city');
   document.getElementById('statsScope').textContent =
     T(statsScopeAll ? 'stats-all' : 'stats-view') + (timeT != null ? ` · ${T('stats-at')} ${fmtYMD(new Date(timeT))}` : '');
   statsBody.innerHTML = `<div class="stats-busy">${T('stats-busy')}</div>`;
@@ -2781,7 +2803,8 @@ async function renderStats() {
   catch (err) { console.warn('stats query failed', err); return; }
   if (gen !== statsGen) return;
   if (sets.every(x => !layerOn(x.lines) && !layerOn(x.stations))) {
-    statsBody.innerHTML = `<div class="stats-busy">${T('stats-layer-off')}</div>`; return;
+    const excluded = urbanOnly && sets.some(x => !URBAN_LAYERS.includes(x.lines));
+    statsBody.innerHTML = `<div class="stats-busy">${T(excluded ? 'stats-nat-excluded' : 'stats-layer-off')}</div>`; return;
   }
   if (statsTab === 'city') renderCityStats(data); else renderGrowthStats(data);
 }
@@ -2826,12 +2849,12 @@ function subCityOf(layer, a) {
   return v == null || String(v).trim() === '' ? T('stats-unknown') : String(v).trim();
 }
 function cityOf(layer, a) {
-  const f = cityField(layer);
+  const f = byProv() ? fld(layer, 'State') : cityField(layer);   // national rail: province
   const v = f ? a[f] : null;
   return v == null || String(v).trim() === '' ? T('stats-unknown') : String(v).trim();
 }
 
-// Line length for statistics. Regional Line: a single track within a multi-track corridor counts
+// Line length for statistics. Regional Line and national rail: a single track within a multi-track corridor counts
 // as its share of the corridor, multiplier = (TotalTrackNumber or TrackNumber null) ? 1 : (TotalTrackNumber<=2 ? 1 : 2) * TrackNumber / TotalTrackNumber
 // Interlining = 1 (Yes): a segment/station shared with another route; left out of system distance and
 // station counts (the duplicate stays in the data so each route's own length is still complete)
@@ -2842,7 +2865,7 @@ function interlined(layer, a) {
 function statsKm(layer, k, a) {
   if (interlined(layer, a)) return 0;
   const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
-  if (k !== 'intercitylines') return km;
+  if (k !== 'intercitylines' && k !== 'natlines') return km;
   const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
   const tt = ttf ? a[ttf] : null, tn = tf ? a[tf] : null;
   if (tt == null || tn == null) return km;
@@ -2863,7 +2886,7 @@ function cityAggregates(data) {
     for (const a of data[k]) {
       const g = statsGroupOf(k, a);
       if (!statusOn(g) || !modeOn(a)) continue;
-      const r = row(cityOf(layer, a)), sc = sub(r, subCityOf(layer, a)), km = statsKm(layer, k, a);
+      const r = row(cityOf(layer, a)), sc = sub(r, byProv() ? r.city : subCityOf(layer, a)), km = statsKm(layer, k, a);
       r.km[g] = (r.km[g] || 0) + km;  sc.km[g] = (sc.km[g] || 0) + km;
       if (a.Name) { r.lines.add(a.Name); sc.lines.add(a.Name); r.layerOf.set(a.Name, k); }
     }
@@ -2875,13 +2898,14 @@ function cityAggregates(data) {
       const g = statsGroupOf(k, a);
       if (!statusOn(g) || !modeOn(a) || !a.Name || interlined(layer, a)) continue;
       const r = row(cityOf(layer, a));
-      r.stns.add(a.Name); sub(r, subCityOf(layer, a)).stns.add(a.Name);
+      r.stns.add(a.Name); sub(r, byProv() ? r.city : subCityOf(layer, a)).stns.add(a.Name);
     }
   }
   const flat = (name, x) => ({ city: name, ...Object.fromEntries(STATS_GROUPS.map(g => [g, x.km[g] || 0])),
     km: Object.values(x.km).reduce((p, q) => p + q, 0), lines: x.lines.size, stns: x.stns.size });
   return [...rows.values()].map(r => ({
     ...flat(r.city, r),
+    lineSet: r.lines, stnSet: r.stns,
     lineNames: [...r.lines].sort((x, y) => x.localeCompare(y, 'zh')).map(n => ({ n, k: r.layerOf.get(n) })),
     subs: r.subs.size > 1 ? [...r.subs.entries()].map(([c, x]) => flat(c, x)).sort((x, y) => y.km - x.km || y.stns - x.stns) : [],
   }));
@@ -2896,7 +2920,11 @@ function renderCityStats(data) {
   const { col, dir } = statsSort;
   rows.sort((a, b) => col === 'city' ? dir * a.city.localeCompare(b.city, 'zh') : dir * (a[col] - b[col]) || b.km - a.km);
   const tot = rows.reduce((t, r) => { groups.forEach(g => t[g] = (t[g] || 0) + r[g]); t.lines += r.lines; t.stns += r.stns; return t; }, { lines: 0, stns: 0 });
-  const cols = [['city', T('stats-city')], ...groups.map(g => [g, T('stats-km-' + g)]), ['lines', T('stats-lines')], ['stns', T('stats-stations')]];
+  if (byProv()) {   // a national line runs through several provinces: count each line / station once in the total
+    tot.lines = new Set(rows.flatMap(r => [...r.lineSet])).size;
+    tot.stns  = new Set(rows.flatMap(r => [...r.stnSet])).size;
+  }
+  const cols = [['city', T(byProv() ? 'stats-prov' : 'stats-city')], ...groups.map(g => [g, T('stats-km-' + g)]), ['lines', T('stats-lines')], ['stns', T('stats-stations')]];
   const arrow = c => c === col ? (dir < 0 ? ' ↓' : ' ↑') : '';
   statsBody.innerHTML = filters + `
     <table class="stats-table">
@@ -2908,7 +2936,7 @@ function renderCityStats(data) {
           (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => esc(x.n)).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
-    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(statsScopeAll ? 'stats-note-city-all' : 'stats-note-city'))}</div>`;
+    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? (statsScopeAll ? 'stats-note-prov-all' : 'stats-note-prov') : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}</div>`;
   statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
     const c = th.dataset.col;
     statsSort = { col: c, dir: c === statsSort.col ? -statsSort.dir : (c === 'city' ? 1 : -1) };
@@ -2960,7 +2988,7 @@ function growthSeries(data) {
       : (f.cd == null || f.cd > p.t) && !(f.od != null && f.od <= p.t) && f.cs != null && f.cs <= p.t;
     const op = points.map(p => feats.reduce((sum, f) => sum + (isOp(f, p) ? f.km : 0), 0));
     const uc = points.map(p => feats.reduce((sum, f) => sum + (isUc(f, p) ? f.km : 0), 0));
-    const first = set === STATS_SETS[0], name = T(set.short);   // shorter name in the chart (城市轨道)
+    const first = set === STATS_SETS.find(x => STATS_LINES.includes(x.lines)), name = T(set.short);   // shorter name in the chart (城市轨道)
     const base = showOp ? op : op.map(() => 0);
     if (showOp) series.push({ key: k, name: `${name} · ${T('stats-s-op')}`, color: first ? 'var(--s1)' : 'var(--s2)', raw: op, values: op });
     if (showUc) series.push({ key: k + '-uc', name: `${name} · ${T('stats-s-uc')}`, color: first ? 'var(--s1l)' : 'var(--s2l)',
@@ -2982,7 +3010,7 @@ function renderGrowthStats(data) {
   const controls = statsFiltersHtml(data) + `
     <div class="stats-controls">
       <select id="statsCitySel">
-        <option value="">${T('stats-allcities')}</option>
+        <option value="">${T(byProv() ? 'stats-allprov' : 'stats-allcities')}</option>
         ${cities.map(c => `<option value="${esc(c)}" ${c === statsCity ? 'selected' : ''}>${esc(c)}</option>`).join('')}
       </select>
       ${series.length > 1 ? `<span class="stats-legend" style="grid-template-rows:repeat(${Math.max(1, series.filter(x => x.key === series[0].key.replace(/-uc$/, '') || x.key === series[0].key.replace(/-uc$/, '') + '-uc').length)}, auto)">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</span>` : ''}
