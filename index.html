@@ -765,7 +765,6 @@ const STRINGS = {
     'stats-set-national': '国家铁路', 'stats-short-national': '国家铁路', 'stats-tab-prov': '按省份', 'stats-prov': '省份',
     'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '已开启“隐藏国铁线路”，关闭后可查看国家铁路统计。',
     'stats-note-prov-all': '统计包含全部“国家铁路”，按所在省份汇总，状态与类型以上方筛选为准。合计中的线路与车站按名称去重。',
-    'stats-note-prov': '统计仅包含当前地图视图内的“国家铁路”，视图边界相交的线路按全长计入，按所在省份汇总，状态与类型以上方筛选为准。合计中的线路与车站按名称去重。',
     'stats-table': '表格', 'stats-chart': '图表', 'stats-year': '年份', 'stats-km': '运营里程 (km)',
     'stats-note-city': (tab) => `统计仅包含当前地图视图内的“${tab}”，视图边界相交的线路按全长计入，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
     'stats-note-growth': '统计数据随地图视图与筛选设定变化，各年里程数据基于各年底运营里程。',
@@ -828,7 +827,6 @@ const STRINGS = {
     'stats-set-national': 'National Rail', 'stats-short-national': 'National Rail', 'stats-tab-prov': 'By province', 'stats-prov': 'Province',
     'stats-allprov': 'All provinces in view', 'stats-nat-excluded': 'Exclude National Rail is on. Turn it off to see national rail statistics.',
     'stats-note-prov-all': 'All of “National Rail” is counted, grouped by province; status and mode come from the filters above. In the total, lines and stations are counted once each by name.',
-    'stats-note-prov': 'Only “National Rail” within the current map view is counted; lines crossing the view edge count in full. Grouped by province; status and mode come from the filters above. In the total, lines and stations are counted once each by name.',
     'stats-table': 'Table', 'stats-chart': 'Chart', 'stats-year': 'Year', 'stats-km': 'Operating km',
     'stats-note-city': (tab) => `Only “${tab}” within the current map view is counted; lines crossing the view edge count in full. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth': 'Km of lines in operation at each year-end. Follows the map view and layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
@@ -2668,6 +2666,9 @@ const STATS_GROUPS = ['运营中', '建设中', '规划中', '已停工'];
 let statsExpanded = new Set();     // cities whose line list is open
 let statsStatusSel = null;          // Set of status groups; initialised from the map's status toggles on first open
 let statsScopeAll = true;          // true = whole layer (default), false = current map view only
+// National rail always counts the whole layer (no 当前视图 option): its network spans the country
+const scopeAllFor = set => statsScopeAll || !!set.byProvince;
+const scopeAll = () => scopeAllFor(statsSet);
 let statsModeSel = null;            // Set of service types; null = defaults (all but SVC_DEFAULT_OFF)
 // One layer per tab (lines + their stations).
 // National rail is grouped by province (State) rather than by system: its segments are split at provincial borders.
@@ -2724,7 +2725,7 @@ function closeStats() { statsPanel.hidden = true;  statsBtn.classList.remove('ac
 let statsSig = null, statsTimer = null;
 function currentStatsSig() {
   const e = view.extent;
-  return JSON.stringify([statsScopeAll ? 'all' : e && [e.xmin, e.ymin, e.xmax, e.ymax].map(v => Math.round(v)), visLayer,
+  return JSON.stringify([scopeAll() ? 'all' : e && [e.xmin, e.ymin, e.xmax, e.ymax].map(v => Math.round(v)), visLayer,
     urbanOnly, timeT, lang, statsSet.id, statsTab, statsCity, statsSort, statsShowTable, ready,
     statsStatusSel && [...statsStatusSel], statsModeSel && [...statsModeSel]]);
 }
@@ -2758,7 +2759,7 @@ const groupLabel = g => T({ '运营中': 'op', '建设中': 'uc', '规划中': '
 // Features of one layer set (lines + stations), for the whole layer or the current view; cached
 async function statsData(set) {
   const e = view.extent;
-  const key = set.id + ':' + (statsScopeAll ? 'all' : [e.xmin, e.ymin, e.xmax, e.ymax].map(v => Math.round(v)).join(','));
+  const key = set.id + ':' + (scopeAllFor(set) ? 'all' : [e.xmin, e.ymin, e.xmax, e.ymax].map(v => Math.round(v)).join(','));
   const hit = statsCache.get(key);
   if (hit) return hit.data || hit.pending;
   const entry = {};
@@ -2770,7 +2771,7 @@ async function statsData(set) {
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
                     'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
-      const area = statsScopeAll ? {} : { geometry: e, spatialRelationship: 'intersects' };
+      const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
     }
     entry.data = out; entry.pending = null;
@@ -2796,7 +2797,7 @@ async function renderStats() {
   cityTabBtn.setAttribute('data-i18n', byProv() ? 'stats-tab-prov' : 'stats-tab-city');
   cityTabBtn.textContent = T(byProv() ? 'stats-tab-prov' : 'stats-tab-city');
   document.getElementById('statsScope').textContent =
-    T(statsScopeAll ? 'stats-all' : 'stats-view') + (timeT != null ? ` · ${T('stats-at')} ${fmtYMD(new Date(timeT))}` : '');
+    T(scopeAll() ? 'stats-all' : 'stats-view') + (timeT != null ? ` · ${T('stats-at')} ${fmtYMD(new Date(timeT))}` : '');
   statsBody.innerHTML = `<div class="stats-busy">${T('stats-busy')}</div>`;
   let data;
   try { data = Object.assign({}, ...(await Promise.all(sets.map(statsData)))); }
@@ -2816,7 +2817,7 @@ function statsFiltersHtml(data) {
   const modeList = [...modes].sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
   const chip = (kind, v, label, on) => `<button class="stats-chip ${on ? 'on' : ''}" data-kind="${kind}" data-v="${esc(v)}">${esc(label)}</button>`;
   return `<div class="stats-filters">
-    <div><span class="stats-flabel">${T('stats-f-scope')}</span>${chip('scope', 'view', T('stats-scope-view'), !statsScopeAll)}</div>
+    ${byProv() ? '' : `<div><span class="stats-flabel">${T('stats-f-scope')}</span>${chip('scope', 'view', T('stats-scope-view'), !statsScopeAll)}</div>`}
     <div><span class="stats-flabel">${T('stats-f-status')}</span>${STATS_GROUPS.map(g => chip('status', g, groupLabel(g), statsStatusSel.has(g))).join('')}</div>
     <div><span class="stats-flabel">${T('stats-f-mode')}</span>${modeList.map(m => chip('mode', m, modeLabel(m), statsModeSel ? statsModeSel.has(m) : modeDefault(m))).join('')}</div>
   </div>`;
@@ -2936,7 +2937,7 @@ function renderCityStats(data) {
           (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => esc(x.n)).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
-    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? (statsScopeAll ? 'stats-note-prov-all' : 'stats-note-prov') : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}</div>`;
+    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}</div>`;
   statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
     const c = th.dataset.col;
     statsSort = { col: c, dir: c === statsSort.col ? -statsSort.dir : (c === 'city' ? 1 : -1) };
@@ -3017,14 +3018,14 @@ function renderGrowthStats(data) {
       <button class="stats-link" id="statsViewToggle">${T(statsShowTable ? 'stats-chart' : 'stats-table')}</button>
     </div>`;
   if (!series.length || series.every(s => s.values.every(v => v === 0))) {
-    statsBody.innerHTML = controls + `<div class="stats-busy">${T('stats-empty')}</div><div class="stats-note">${T(statsScopeAll ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+    statsBody.innerHTML = controls + `<div class="stats-busy">${T('stats-empty')}</div><div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
   } else if (statsShowTable) {
     statsBody.innerHTML = controls + `
       <table class="stats-table"><thead><tr><th>${T('stats-year')}</th>${series.map(s => `<th>${esc(s.name)}${lang === 'zh' ? ' (km)' : ' km'}</th>`).join('')}</tr></thead>
       <tbody>${points.map((p, i) => `<tr><td>${esc(p.label)}</td>${series.map(s => `<td>${fmtKm(s.raw[i])}</td>`).join('')}</tr>`).reverse().join('')}</tbody></table>
-      <div class="stats-note">${T(statsScopeAll ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+      <div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
   } else {
-    statsBody.innerHTML = controls + `<div class="stats-chart" id="statsChart"></div><div class="stats-note">${T(statsScopeAll ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+    statsBody.innerHTML = controls + `<div class="stats-chart" id="statsChart"></div><div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
     drawGrowthChart(document.getElementById('statsChart'), points, series);
   }
   wireStatsFilters(data);
