@@ -2888,6 +2888,7 @@ function interlined(layer, a) {
 }
 function statsKm(layer, k, a) {
   if (interlined(layer, a)) return 0;
+  if (typeof a.Name === 'string' && a.Name.trim().endsWith('联络线')) return 0;   // connecting lines (联络线): no km; the line still counts in Lines
   const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
   if (k !== 'intercitylines' && k !== 'natlines') return km;
   const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
