@@ -1449,7 +1449,7 @@ const layerOn = k => visLayer[k] && (!urbanOnly || URBAN_LAYERS.includes(k));
 // ── Time series (urban-only mode): show what was open at time T ──
 let timeT = null;                         // epoch ms, or null when not in time mode
 const openField = {}, closeField = {}, consField = {};   // per layer key: actual field names (or undefined)
-// consField is only set for the line layers: stations have no under-construction stage on the slider
+// consField: ConstructionStartDate on every urban layer (lines and stations, metro and regional)
 function findField(layer, name) {
   const f = layer.fields.find(f => f.name.toLowerCase() === name.toLowerCase());
   return f ? f.name : undefined;
@@ -1464,8 +1464,9 @@ function toMs(v) {
 }
 // Time-slider rule (Exclude National Rail mode), T = slider date:
 //  Planned (规划中) and abandoned (已停工) features follow their status toggles, which are off by default.
-//  WHEN it appears (dates): from OpenDate (or ConstructionStartDate, lines only) until CloseDate;
-//    no dates at all → always shown; only a CloseDate → shown until it closes;
+//  WHEN it appears (dates): from OpenDate (or ConstructionStartDate) until CloseDate;
+//    no dates at all → always shown, except under construction (建设中 / 未使用), which needs a ConstructionStartDate;
+//    only a CloseDate → shown until it closes;
 //    no ConstructionStartDate → shown only once its OpenDate has passed
 //    at the "today" stop, Status 建设中 is always shown as under construction (any layer, dates or not)
 //  HOW it is drawn:
@@ -1499,6 +1500,7 @@ function statusAt(p, key) {
   if (od != null) return od > timeT ? '建设中' : '运营中';
   if (cs != null) return '建设中';
   const sg = statusGroup(p.Status);
+  if (sg === '建设中') return null;                                              // under construction needs a ConstructionStartDate
   if (sg !== '其他') return sg;
   return ds === 'nodate' ? null : '运营中';
 }
@@ -1539,6 +1541,7 @@ if (T >= TODAY) {
   else if (!IsEmpty(cs)) { g = '建设中'; }
   else {
     var sg = grp(st0);
+    if (sg == '建设中') { return null; }
     if (sg != '其他') { g = sg; }
     else if (ds != 'nodate') { g = '运营中'; }
   }
@@ -2610,6 +2613,7 @@ async function loadAll() {
     await L.stations.load();
     openField.stations  = findField(L.stations, 'OpenDate');
     closeField.stations = findField(L.stations, 'CloseDate');
+    consField.stations = findField(L.stations, 'ConstructionStartDate');
     renderCityStations();
     ready.stations = true; applyVisibility();
     const nStn = await L.stations.queryFeatureCount({ where: '1=1' });
@@ -2626,6 +2630,7 @@ async function loadAll() {
     await L.intercitystations.load();
     openField.intercitystations  = findField(L.intercitystations, 'OpenDate');
     closeField.intercitystations = findField(L.intercitystations, 'CloseDate');
+    consField.intercitystations = findField(L.intercitystations, 'ConstructionStartDate');
     renderIntercityStations();
     ready.intercitystations = true; applyVisibility();
     const nIcStn = await L.intercitystations.queryFeatureCount({ where: '1=1' });
@@ -3108,7 +3113,7 @@ async function auditTimeline() {
     if (!layer.loaded) { console.warn(k, 'not loaded'); continue; }
     const of = openField[k] || findField(layer, 'OpenDate');
     const cf = closeField[k] || findField(layer, 'CloseDate');
-    const sf = consField[k];                                   // undefined for stations (no construction stage)
+    const sf = consField[k];
     const fields = [layer.objectIdField, 'Name', 'Status', of, cf, sf].filter(Boolean);
     const feats = await queryAll(layer, { outFields: fields });
     for (const a of feats) {
