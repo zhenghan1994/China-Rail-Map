@@ -2783,6 +2783,8 @@ async function statsData(set) {
                     'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
+      // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
+      if (set.byProvince && k === set.stations) out[k] = out[k].filter(a => a.Service !== 'Interurban Rail');
     }
     entry.data = out; entry.pending = null;
     if (!ready[set.lines] || !ready[set.stations]) statsCache.delete(key);   // retry once the layers are loaded
