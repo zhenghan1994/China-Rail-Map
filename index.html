@@ -2760,6 +2760,7 @@ const modeOn = a => statsModeSel ? statsModeSel.has(modeOf(a)) : modeDefault(mod
 const SPEED_BANDS = [
   { key: '310+',    min: 310, max: Infinity, label: '≥310 km/h' },
   { key: '250-300', min: 250, max: 300,      label: '250-300 km/h' },
+  { key: '161-249', min: 161, max: 249,      label: '161-249 km/h' },   // > 160 and < 250
 ];
 function speedOf(layer, a) {
   const f = fld(layer, 'DesignSpeed'), v = f ? a[f] : null;
