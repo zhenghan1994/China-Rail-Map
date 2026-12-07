@@ -2756,9 +2756,11 @@ const modeDefault = m => !SVC_DEFAULT_OFF.has(m);
 const modeOn = a => statsModeSel ? statsModeSel.has(modeOf(a)) : modeDefault(modeOf(a));
 // Design speed (National Rail tab only), one chip per value present in the data. Applies to features
 // on layers that have a DesignSpeed field; layers without one are not filtered by it.
+const SPEED_TOP = 310;              // design speeds at or above this share one chip
 function speedOf(layer, a) {
   const f = fld(layer, 'DesignSpeed'), v = f ? a[f] : null;
-  return v == null || v === '' ? '' : String(v);
+  if (v == null || v === '') return '';
+  return Number(v) >= SPEED_TOP ? SPEED_TOP + '+' : String(v);
 }
 const speedOn = (layer, a) => !byProv() || !statsSpeedSel || !fld(layer, 'DesignSpeed') || statsSpeedSel.has(speedOf(layer, a));
 const statusOn = g => g != null && statsStatusSel.has(g);
@@ -2840,9 +2842,9 @@ function speedRowHtml(data, chip) {
   const speeds = new Set();
   for (const k of [...STATS_LINES, ...STATS_STNS]) if (layerOn(k) && fld(L[k], 'DesignSpeed')) data[k].forEach(a => speeds.add(speedOf(L[k], a)));
   if (!speeds.size) return '';
-  const list = [...speeds].sort((a, b) => (a === '') - (b === '') || Number(b) - Number(a) || a.localeCompare(b));
+  const list = [...speeds].sort((a, b) => (a === '') - (b === '') || parseFloat(b) - parseFloat(a) || a.localeCompare(b));
   return `<div><span class="stats-flabel">${T('stats-f-speed')}</span>${list.map(v =>
-    chip('speed', v, v === '' ? T('stats-unknown') : (isFinite(Number(v)) ? `${v} km/h` : v), !statsSpeedSel || statsSpeedSel.has(v))).join('')}</div>`;
+    chip('speed', v, v === '' ? T('stats-unknown') : v === SPEED_TOP + '+' ? `≥${SPEED_TOP} km/h` : (isFinite(Number(v)) ? `${v} km/h` : v), !statsSpeedSel || statsSpeedSel.has(v))).join('')}</div>`;
 }
 function wireStatsFilters(data) {
   statsBody.querySelectorAll('.stats-chip').forEach(b => b.onclick = () => {
