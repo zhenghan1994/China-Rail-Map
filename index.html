@@ -753,7 +753,7 @@ const STRINGS = {
     'stats-f-scope': '范围', 'stats-scope-view': '当前视图', 'stats-scope-all': '全部', 'stats-all': '全部',
     'stats-note-city-all': (tab) => `统计包含全部“${tab}”，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
     'stats-note-growth-all': '统计数据随筛选设定变化，各年里程数据基于各年底运营里程。',
-    'stats-f-status': '状态', 'stats-f-mode': '类型',
+    'stats-f-status': '状态', 'stats-f-mode': '类型', 'stats-f-reset': '重置筛选',
     'stats-km-运营中': '运营 (km)', 'stats-km-建设中': '在建 (km)', 'stats-km-规划中': '规划 (km)', 'stats-km-已停工': '停工 (km)', 'stats-km-其他': '其他 (km)',
     'stats-btn': '统计', 'stats-title': '统计', 'stats-tab-city': '按系统', 'stats-tab-growth': '增长趋势',
     'stats-view': '当前视图', 'stats-at': '日期',
@@ -818,7 +818,7 @@ const STRINGS = {
     'stats-f-scope': 'Scope', 'stats-scope-view': 'Current view', 'stats-scope-all': 'All', 'stats-all': 'all',
     'stats-note-city-all': (tab) => `All of “${tab}” is counted. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth-all': 'Km of lines in operation at each year-end. Follows the layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
-    'stats-f-status': 'Status', 'stats-f-mode': 'Mode',
+    'stats-f-status': 'Status', 'stats-f-mode': 'Mode', 'stats-f-reset': 'Reset filters',
     'stats-km-运营中': 'Operating\nkm', 'stats-km-建设中': 'Under const.\nkm', 'stats-km-规划中': 'Planned\nkm', 'stats-km-已停工': 'Abandoned\nkm', 'stats-km-其他': 'Other\nkm',
     'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
     'stats-view': 'current view', 'stats-at': 'date',
@@ -2919,6 +2919,7 @@ function statsFiltersHtml(data) {
     <div><span class="stats-flabel">${T('stats-f-status')}</span>${STATS_GROUPS.map(g => chip('status', g, groupLabel(g), statsStatusSel.has(g))).join('')}</div>
     <div><span class="stats-flabel">${T('stats-f-mode')}</span>${modeList.map(m => chip('mode', m, modeLabel(m), statsModeSel ? statsModeSel.has(m) : modeDefault(m))).join('')}</div>
     ${speedRowHtml(data, chip)}
+    <div><button class="stats-link" id="statsResetFilters">${T('stats-f-reset')}</button></div>
   </div>`;
 }
 function speedRowHtml(data, chip) {
@@ -2930,7 +2931,17 @@ function speedRowHtml(data, chip) {
   return `<div><span class="stats-flabel">${T('stats-f-speed')}</span>${list.map(v =>
     chip('speed', v, v === '' ? T('stats-unknown') : (SPEED_BANDS.find(x => x.key === v)?.label ?? (isFinite(Number(v)) ? `${v} km/h` : v)), !statsSpeedSel || statsSpeedSel.has(v))).join('')}</div>`;
 }
+// 重置筛选: the statistics filters back to their defaults (scope, status, mode, design speed, chosen system).
+// Status is shared with the map's status toggles, so those return to their defaults too.
+function resetStatsFilters() {
+  for (const g in STATUS_DEFAULT) if (!!visStatus[g] !== STATUS_DEFAULT[g]) toggleStatus(g);
+  statsStatusSel = new Set(STATS_GROUPS.filter(g => STATUS_DEFAULT[g]));
+  statsModeSel = null; statsSpeedSel = null; statsCity = ''; statsScopeAll = true;
+  renderStats();
+}
 function wireStatsFilters(data) {
+  const rb = document.getElementById('statsResetFilters');
+  if (rb) rb.onclick = resetStatsFilters;
   statsBody.querySelectorAll('.stats-chip').forEach(b => b.onclick = () => {
     const v = b.dataset.v;
     if (b.dataset.kind === 'scope') {
