@@ -763,6 +763,8 @@ const STRINGS = {
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '设计速度',
+    'stats-shared': '国铁共线',
+    'stats-note-shared': '“国铁共线”为开行市域列车的国家铁路线路与车站，按所属系统计入；其线路里程同时计入“国家铁路”。计划开行市域列车的线路计为在建。',
     'stats-set-national': '国家铁路', 'stats-short-national': '国家铁路', 'stats-tab-prov': '按省份', 'stats-prov': '省份',
     'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '已开启“隐藏国铁线路”，关闭后可查看国家铁路统计。',
     'stats-note-prov-all': '统计包含全部“国家铁路”，按所在省份汇总，状态与类型以上方筛选为准。合计中的线路与车站按名称去重。',
@@ -826,6 +828,8 @@ const STRINGS = {
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Design speed',
+    'stats-shared': 'On national rail',
+    'stats-note-shared': '“On national rail” covers national lines and stations with regional service, counted under their system; their line km also count under National Rail. Lines where regional service is planned count as under construction.',
     'stats-set-national': 'National Rail', 'stats-short-national': 'National Rail', 'stats-tab-prov': 'By province', 'stats-prov': 'Province',
     'stats-allprov': 'All provinces in view', 'stats-nat-excluded': 'Exclude National Rail is on. Turn it off to see national rail statistics.',
     'stats-note-prov-all': 'All of “National Rail” is counted, grouped by province; status and mode come from the filters above. In the total, lines and stations are counted once each by name.',
@@ -2680,7 +2684,33 @@ const STATS_SETS = [
   { id: 'regional', label: 'stats-set-regional', short: 'stats-short-regional', lines: 'intercitylines', stations: 'intercitystations' },
   { id: 'national', label: 'stats-set-national', short: 'stats-short-national', lines: 'natlines',       stations: 'natstations', byProvince: true },
 ];
-const URBAN_SETS = STATS_SETS.filter(x => !x.byProvince);   // 增长趋势 for metro / regional: one shared chart
+const URBAN_SETS = STATS_SETS.filter(x => !x.byProvince);
+// Regional Rail tab also counts national lines / stations with regional (市域) service that carry a SystemLocation
+// (国铁共线). They are read from the national layers under their own keys so the national tab is unaffected.
+const SHARED = {
+  iuNatLines: { src: 'natlines',    gate: 'intercitylines',    of: 'OpenInterurbandate',   cf: 'CloseInterurbanDate' },
+  iuNatStns:  { src: 'natstations', gate: 'intercitystations', of: 'Interurban_StartDate', cf: 'Interurban_EndDate' },
+};
+STATS_SETS[1].sharedLines = 'iuNatLines'; STATS_SETS[1].sharedStations = 'iuNatStns';
+const SHARED_MODE = '__shared';
+const SL = k => L[SHARED[k] ? SHARED[k].src : k];                                  // layer behind a stats key
+const statsLayerOn = k => SHARED[k] ? !!ready[SHARED[k].src] && layerOn(SHARED[k].gate) : layerOn(k);
+// 国铁共线 status: regional-service dates decide. Today: a future regional-service date (planned service on a line
+// already open) counts as 建设中. Past dates (time slider): operating from that date; no under-construction stage.
+function sharedGroup(k, a) {
+  const c = SHARED[k], layer = SL(k), T0 = timeT != null ? timeT : Date.now();
+  const cfN = fld(layer, 'CloseDate'), ofN = fld(layer, 'OpenDate');
+  const iuStation = k === 'iuNatStns' && a.Service === 'Interurban Rail';
+  const od = toMs(a[fld(layer, c.of)]) ?? (iuStation && ofN ? toMs(a[ofN]) : null);
+  const cd = [toMs(a[fld(layer, c.cf)]), cfN ? toMs(a[cfN]) : null].filter(v => v != null);
+  if (cd.some(v => v <= T0)) return null;
+  if (timeT != null) return od != null && od <= T0 ? '运营中' : null;
+  if (a.Status === '已停用' || isHidden(a)) return null;
+  const sg = effectiveStatus(a);
+  if (sg !== '运营中' && sg !== '建设中') return sg;                                 // 规划中 / 已停工 follow their chips
+  if (od == null) return iuStation ? sg : null;
+  return sg === '建设中' || od > T0 ? '建设中' : '运营中';
+}   // 增长趋势 for metro / regional: one shared chart
 const byProv = () => !!statsSet.byProvince;
 let statsSet = STATS_SETS[0];
 let STATS_LINES = [statsSet.lines], STATS_STNS = [statsSet.stations];
@@ -2747,18 +2777,19 @@ const fld = (layer, name) => findField(layer, name);
 // Status group used by the statistics: what the map would draw at the slider date in time mode,
 // otherwise the feature's effective status (运营中 with a future OpenDate counts as 建设中)
 function statsGroupOf(k, a) {
+  if (SHARED[k]) return sharedGroup(k, a);
   if (timeT != null) return statusAt(a, k);
   if (isHidden(a)) return null;
   return effectiveStatus(a);
 }
-const modeOf = a => a.ServiceType || a.Service || '';
+const modeOf = a => a.__shared ? SHARED_MODE : (a.ServiceType || a.Service || '');
 const modeDefault = m => !SVC_DEFAULT_OFF.has(m);
 const modeOn = a => statsModeSel ? statsModeSel.has(modeOf(a)) : modeDefault(modeOf(a));
 // Design speed (National Rail tab only), one chip per value present in the data. Applies to features
 // on layers that have a DesignSpeed field; layers without one are not filtered by it.
 // Design-speed groups that share one chip (inclusive); any other value gets its own chip
 const SPEED_BANDS = [
-  { key: '310+',    min: 310, max: Infinity, label: '≥310 km/h' },
+  { key: '300+',    min: 301, max: Infinity, label: '>300 km/h' },
   { key: '250-300', min: 250, max: 300,      label: '250-300 km/h' },
   { key: '161-249', min: 161, max: 249,      label: '161-249 km/h' },   // > 160 and < 250
   { key: '121-160', min: 121, max: 160,      label: '121-160 km/h' },   // > 120 and <= 160
@@ -2772,7 +2803,7 @@ function speedOf(layer, a) {
 }
 const speedOn = (layer, a) => !byProv() || !statsSpeedSel || !fld(layer, 'DesignSpeed') || statsSpeedSel.has(speedOf(layer, a));
 const statusOn = g => g != null && statsStatusSel.has(g);
-const modeLabel = m => m ? (lang === 'zh' ? (SVC_DISPLAY[m] || STRINGS.zh.svc[m] || m) : (STRINGS.en.svc[m] || m)) : T('stats-unknown');
+const modeLabel = m => m === SHARED_MODE ? T('stats-shared') : m ? (lang === 'zh' ? (SVC_DISPLAY[m] || STRINGS.zh.svc[m] || m) : (STRINGS.en.svc[m] || m)) : T('stats-unknown');
 const groupLabel = g => T({ '运营中': 'op', '建设中': 'uc', '规划中': 'pl', '已停工': 'ab' }[g]);
 
 // Fetch the features in the current view once per extent; filters are applied client-side
@@ -2796,6 +2827,23 @@ async function statsData(set) {
       // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
       if (set.byProvince && k === set.stations) out[k] = out[k].filter(a => a.Service !== 'Interurban Rail');
     }
+    for (const [k, c] of Object.entries(SHARED)) {
+      if (set[k === 'iuNatLines' ? 'sharedLines' : 'sharedStations'] !== k) continue;
+      out[k] = [];
+      const layer = L[c.src];
+      if (!ready[c.src]) continue;
+      if (!layer.loaded) await layer.load();
+      const sys = fld(layer, 'SystemLocation'), of = fld(layer, c.of);
+      if (!sys || !of) continue;                                                         // field not in the data yet
+      const svc = fld(layer, 'Service');
+      const where = `${sys} IS NOT NULL AND ${sys} <> '' AND (${of} IS NOT NULL` +
+                    (k === 'iuNatStns' && svc ? ` OR ${svc} = 'Interurban Rail')` : ')');
+      const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length', 'OpenDate', 'CloseDate', 'City',
+                    'TrackNumber', 'TotalTrackNumber', c.of, c.cf, 'SystemLocation'].map(n => fld(layer, n)).filter(Boolean);
+      const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
+      out[k] = (await queryAll(layer, { where, outFields: [layer.objectIdField, ...new Set(want)], ...area }))
+        .map(a => ({ ...a, __shared: true }));
+    }
     entry.data = out; entry.pending = null;
     if (!ready[set.lines] || !ready[set.stations]) statsCache.delete(key);   // retry once the layers are loaded
     return out;
@@ -2813,7 +2861,8 @@ async function renderStats() {
   const gen = ++statsGen;
   // 按系统 / 按省份: one layer per tab. 增长趋势: metro and regional together (one line each); national on its own.
   const sets = statsTab === 'growth' && !statsSet.byProvince ? URBAN_SETS : [statsSet];
-  STATS_LINES = sets.map(x => x.lines); STATS_STNS = sets.map(x => x.stations);
+  STATS_LINES = sets.flatMap(x => [x.lines, x.sharedLines].filter(Boolean));
+  STATS_STNS  = sets.flatMap(x => [x.stations, x.sharedStations].filter(Boolean));
   markStatsSets();
   const cityTabBtn = statsPanel.querySelector('.stats-views button[data-tab="city"]');
   cityTabBtn.setAttribute('data-i18n', byProv() ? 'stats-tab-prov' : 'stats-tab-city');
@@ -2834,7 +2883,7 @@ async function renderStats() {
 
 function statsFiltersHtml(data) {
   const modes = new Set();
-  for (const k of [...STATS_LINES, ...STATS_STNS]) if (layerOn(k)) data[k].forEach(a => modes.add(modeOf(a)));
+  for (const k of [...STATS_LINES, ...STATS_STNS]) if (statsLayerOn(k)) (data[k] || []).forEach(a => modes.add(modeOf(a)));
   const order = Object.keys(SVC_DISPLAY);
   const modeList = [...modes].sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
   const chip = (kind, v, label, on) => `<button class="stats-chip ${on ? 'on' : ''}" data-kind="${kind}" data-v="${esc(v)}">${esc(label)}</button>`;
@@ -2848,7 +2897,7 @@ function statsFiltersHtml(data) {
 function speedRowHtml(data, chip) {
   if (!byProv()) return '';
   const speeds = new Set();
-  for (const k of [...STATS_LINES, ...STATS_STNS]) if (layerOn(k) && fld(L[k], 'DesignSpeed')) data[k].forEach(a => speeds.add(speedOf(L[k], a)));
+  for (const k of [...STATS_LINES, ...STATS_STNS]) if (statsLayerOn(k) && fld(SL(k), 'DesignSpeed')) (data[k] || []).forEach(a => speeds.add(speedOf(SL(k), a)));
   if (!speeds.size) return '';
   const lo = v => { const b = SPEED_BANDS.find(x => x.key === v); return b ? b.min : Number(v); };
   const list = [...speeds].sort((a, b) => (a === '') - (b === '') || lo(b) - lo(a) || a.localeCompare(b));
@@ -2903,7 +2952,7 @@ function statsKm(layer, k, a) {
   if (interlined(layer, a)) return 0;
   if (typeof a.Name === 'string' && a.Name.trim().endsWith('联络线')) return 0;   // connecting lines (联络线): no km; the line still counts in Lines
   const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
-  if (k !== 'intercitylines' && k !== 'natlines') return km;
+  if (k !== 'intercitylines' && k !== 'natlines' && k !== 'iuNatLines') return km;
   const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
   const tt = ttf ? a[ttf] : null, tn = tf ? a[tf] : null;
   if (tt == null || tn == null) return km;
@@ -2919,9 +2968,9 @@ function cityAggregates(data) {
   const row = c => rows.get(c) || (rows.set(c, { city: c, ...blank(), layerOf: new globalThis.Map(), subs: new globalThis.Map() }), rows.get(c));
   const sub = (r, c) => r.subs.get(c) || (r.subs.set(c, blank()), r.subs.get(c));
   for (const k of STATS_LINES) {
-    if (!layerOn(k)) continue;
-    const layer = L[k];
-    for (const a of data[k]) {
+    if (!statsLayerOn(k)) continue;
+    const layer = SL(k);
+    for (const a of data[k] || []) {
       const g = statsGroupOf(k, a);
       if (!statusOn(g) || !modeOn(a) || !speedOn(layer, a)) continue;
       const r = row(cityOf(layer, a)), sc = sub(r, byProv() ? r.city : subCityOf(layer, a)), km = statsKm(layer, k, a);
@@ -2930,9 +2979,9 @@ function cityAggregates(data) {
     }
   }
   for (const k of STATS_STNS) {
-    if (!layerOn(k)) continue;
-    const layer = L[k];
-    for (const a of data[k]) {
+    if (!statsLayerOn(k)) continue;
+    const layer = SL(k);
+    for (const a of data[k] || []) {
       const g = statsGroupOf(k, a);
       if (!statusOn(g) || !modeOn(a) || !speedOn(layer, a) || !a.Name || interlined(layer, a)) continue;
       const r = row(cityOf(layer, a));
@@ -2948,6 +2997,9 @@ function cityAggregates(data) {
     subs: r.subs.size > 1 ? [...r.subs.entries()].map(([c, x]) => flat(c, x)).sort((x, y) => y.km - x.km || y.stns - x.stns) : [],
   }));
 }
+
+// Extra note wherever 国铁共线 features are part of the figures
+const sharedNote = () => STATS_LINES.some(k => SHARED[k]) ? ' ' + T('stats-note-shared') : '';
 
 function renderCityStats(data) {
   const rows = cityAggregates(data);
@@ -2974,7 +3026,7 @@ function renderCityStats(data) {
           (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => esc(x.n)).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
-    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}</div>`;
+    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}</div>`;
   statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
     const c = th.dataset.col;
     statsSort = { col: c, dir: c === statsSort.col ? -statsSort.dir : (c === 'city' ? 1 : -1) };
@@ -3001,19 +3053,30 @@ function growthSeries(data) {
   const series = [];
   for (const set of STATS_SETS) {
     const k = set.lines;
-    if (!STATS_LINES.includes(k) || !layerOn(k)) continue;
-    const layer = L[k], of = fld(layer, 'OpenDate'), cf = fld(layer, 'CloseDate'),
-          sf = fld(layer, 'ConstructionStartDate');
-    if (!of) continue;
-    const feats = data[k].filter(a => {
-      if (!modeOn(a) || !speedOn(layer, a) || isHidden(a) || (statsCity && cityOf(layer, a) !== statsCity)) return false;
-      const sg = statusGroup(a.Status);
-      if (sg === '其他') return timeT != null;           // 已停用 etc.: only while the time slider is on
-      return sg === '运营中' || sg === '建设中' || statsStatusSel.has(sg);
-    }).map(a => ({ od: toMs(a[of]), cd: cf ? toMs(a[cf]) : null, cs: sf ? toMs(a[sf]) : null,
-                   st: a.Status, km: statsKm(layer, k, a) }));
-    // Today: same status-led rule as the map's Today stop
+    if (!STATS_LINES.includes(k)) continue;
+    const feats = [];
+    for (const kk of [k, set.sharedLines].filter(x => x && STATS_LINES.includes(x) && statsLayerOn(x))) {
+      const layer = SL(kk), sh = SHARED[kk];
+      const of = fld(layer, sh ? sh.of : 'OpenDate'), cf = fld(layer, sh ? sh.cf : 'CloseDate'),
+            sf = sh ? null : fld(layer, 'ConstructionStartDate'), ncf = sh ? fld(layer, 'CloseDate') : null;
+      if (!of) continue;
+      feats.push(...(data[kk] || []).filter(a => {
+        if (!modeOn(a) || !speedOn(layer, a) || isHidden(a) || (statsCity && cityOf(layer, a) !== statsCity)) return false;
+        const sg = statusGroup(a.Status);
+        if (sg === '其他') return timeT != null;           // 已停用 etc.: only while the time slider is on
+        return sg === '运营中' || sg === '建设中' || statsStatusSel.has(sg);
+      }).map(a => {
+        const cds = [toMs(a[cf]), ncf ? toMs(a[ncf]) : null].filter(v => v != null);
+        const f = { od: toMs(a[of]), cd: cds.length ? Math.min(...cds) : null, cs: sf ? toMs(a[sf]) : null,
+                    st: a.Status, km: statsKm(layer, kk, a) };
+        if (sh) { const g = sharedGroup(kk, a); f.todayG = g === '运营中' ? 'op' : g === '建设中' ? 'uc' : null; }
+        return f;
+      }));
+    }
+    if (!feats.length && !statsLayerOn(k)) continue;
+    // Today: same status-led rule as the map's Today stop (国铁共线: sharedGroup)
     const todayState = f => {
+      if (f.todayG !== undefined) return f.todayG;
       if ((f.cd != null && f.cd <= now) || f.st === '已停用') return null;
       if (f.st === '运营中') return (f.od != null && f.od > now) ? 'uc' : 'op';
       if (f.st === '建设中' || f.st === '未使用' || (f.cs != null && f.cs <= now)) return 'uc';
@@ -3055,14 +3118,14 @@ function renderGrowthStats(data) {
       <button class="stats-link" id="statsViewToggle">${T(statsShowTable ? 'stats-chart' : 'stats-table')}</button>
     </div>`;
   if (!series.length || series.every(s => s.values.every(v => v === 0))) {
-    statsBody.innerHTML = controls + `<div class="stats-busy">${T('stats-empty')}</div><div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+    statsBody.innerHTML = controls + `<div class="stats-busy">${T('stats-empty')}</div><div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}${sharedNote()}</div>`;
   } else if (statsShowTable) {
     statsBody.innerHTML = controls + `
       <table class="stats-table"><thead><tr><th>${T('stats-year')}</th>${series.map(s => `<th>${esc(s.name)}${lang === 'zh' ? ' (km)' : ' km'}</th>`).join('')}</tr></thead>
       <tbody>${points.map((p, i) => `<tr><td>${esc(p.label)}</td>${series.map(s => `<td>${fmtKm(s.raw[i])}</td>`).join('')}</tr>`).reverse().join('')}</tbody></table>
-      <div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+      <div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}${sharedNote()}</div>`;
   } else {
-    statsBody.innerHTML = controls + `<div class="stats-chart" id="statsChart"></div><div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}</div>`;
+    statsBody.innerHTML = controls + `<div class="stats-chart" id="statsChart"></div><div class="stats-note">${T(scopeAll() ? 'stats-note-growth-all' : 'stats-note-growth')}${sharedNote()}</div>`;
     drawGrowthChart(document.getElementById('statsChart'), points, series);
   }
   wireStatsFilters(data);
