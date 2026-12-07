@@ -2762,6 +2762,7 @@ const SPEED_BANDS = [
   { key: '250-300', min: 250, max: 300,      label: '250-300 km/h' },
   { key: '161-249', min: 161, max: 249,      label: '161-249 km/h' },   // > 160 and < 250
   { key: '121-160', min: 121, max: 160,      label: '121-160 km/h' },   // > 120 and <= 160
+  { key: '120-',    min: -Infinity, max: 120, label: '≤120 km/h' },
 ];
 function speedOf(layer, a) {
   const f = fld(layer, 'DesignSpeed'), v = f ? a[f] : null;
