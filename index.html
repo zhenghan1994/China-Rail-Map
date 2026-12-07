@@ -2880,9 +2880,37 @@ async function renderStats() {
   if (statsTab === 'city') renderCityStats(data); else renderGrowthStats(data);
 }
 
+// Cross-filtering: the 类型 / 设计速度 chip rows list only values found among features that pass the status filter,
+// the other row and (增长趋势) the chosen system. A value that matches nothing then has no chip: on or off,
+// it would not change the figures. `except` names the row being built.
+function filteredFeats(data, except) {
+  const out = [];
+  for (const k of [...STATS_LINES, ...STATS_STNS]) {
+    if (!statsLayerOn(k)) continue;
+    const layer = SL(k);
+    for (const a of data[k] || []) {
+      if (!statusOn(statsGroupOf(k, a))) continue;
+      if (except !== 'mode' && !modeOn(a)) continue;
+      if (except !== 'speed' && !speedOn(layer, a)) continue;
+      if (statsTab === 'growth' && statsCity && cityOf(layer, a) !== statsCity) continue;
+      out.push({ k, layer, a });
+    }
+  }
+  return out;
+}
+// Every value in the data (for the starting selection when a chip is first clicked)
+function allValues(data, kind) {
+  const v = new Set();
+  for (const k of [...STATS_LINES, ...STATS_STNS]) {
+    if (!statsLayerOn(k)) continue;
+    const layer = SL(k);
+    if (kind === 'speed' && !fld(layer, 'DesignSpeed')) continue;
+    (data[k] || []).forEach(a => v.add(kind === 'mode' ? modeOf(a) : speedOf(layer, a)));
+  }
+  return v;
+}
 function statsFiltersHtml(data) {
-  const modes = new Set();
-  for (const k of [...STATS_LINES, ...STATS_STNS]) if (statsLayerOn(k)) (data[k] || []).forEach(a => modes.add(modeOf(a)));
+  const modes = new Set(filteredFeats(data, 'mode').map(x => modeOf(x.a)));
   const order = Object.keys(SVC_DISPLAY);
   const modeList = [...modes].sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
   const chip = (kind, v, label, on) => `<button class="stats-chip ${on ? 'on' : ''}" data-kind="${kind}" data-v="${esc(v)}">${esc(label)}</button>`;
@@ -2895,9 +2923,8 @@ function statsFiltersHtml(data) {
 }
 function speedRowHtml(data, chip) {
   if (!byProv()) return '';
-  const speeds = new Set();
-  for (const k of [...STATS_LINES, ...STATS_STNS]) if (statsLayerOn(k) && fld(SL(k), 'DesignSpeed')) (data[k] || []).forEach(a => speeds.add(speedOf(SL(k), a)));
-  if (!speeds.size) return '';
+  if (![...STATS_LINES, ...STATS_STNS].some(k => statsLayerOn(k) && fld(SL(k), 'DesignSpeed'))) return '';
+  const speeds = new Set(filteredFeats(data, 'speed').filter(x => fld(x.layer, 'DesignSpeed')).map(x => speedOf(x.layer, x.a)));
   const lo = v => { const b = SPEED_BANDS.find(x => x.key === v); return b ? b.min : Number(v); };
   const list = [...speeds].sort((a, b) => (a === '') - (b === '') || lo(b) - lo(a) || a.localeCompare(b));
   return `<div><span class="stats-flabel">${T('stats-f-speed')}</span>${list.map(v =>
@@ -2915,10 +2942,10 @@ function wireStatsFilters(data) {
       if (GROUPS.includes(v)) { toggleStatus(v); }            // same filter as the map's status toggles
       else statsStatusSel.has(v) ? statsStatusSel.delete(v) : statsStatusSel.add(v);
     } else if (b.dataset.kind === 'speed') {
-      if (!statsSpeedSel) statsSpeedSel = new Set([...statsBody.querySelectorAll('.stats-chip[data-kind="speed"]')].map(x => x.dataset.v));
+      if (!statsSpeedSel) statsSpeedSel = allValues(data, 'speed');
       statsSpeedSel.has(v) ? statsSpeedSel.delete(v) : statsSpeedSel.add(v);
     } else {
-      if (!statsModeSel) statsModeSel = new Set([...statsBody.querySelectorAll('.stats-chip[data-kind="mode"].on')].map(x => x.dataset.v));
+      if (!statsModeSel) statsModeSel = new Set([...allValues(data, 'mode')].filter(modeDefault));
       statsModeSel.has(v) ? statsModeSel.delete(v) : statsModeSel.add(v);
     }
     statsTab === 'city' ? renderCityStats(data) : renderGrowthStats(data);
