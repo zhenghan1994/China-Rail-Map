@@ -764,6 +764,7 @@ const STRINGS = {
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '设计速度',
     'stats-shared': '国铁共线',
+    'stats-note-speed-stns': '车站没有设计速度，按设计速度筛选时不显示车站数。',
     'stats-note-shared': '“国铁共线”为开行市域列车的国家铁路线路与车站，按所属系统计入；其线路里程同时计入“国家铁路”。计划开行市域列车的线路计为在建。',
     'stats-set-national': '国家铁路', 'stats-short-national': '国家铁路', 'stats-tab-prov': '按省份', 'stats-prov': '省份',
     'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '已开启“隐藏国铁线路”，关闭后可查看国家铁路统计。',
@@ -829,6 +830,7 @@ const STRINGS = {
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Design speed',
     'stats-shared': 'On national rail',
+    'stats-note-speed-stns': 'Stations have no design speed, so station counts are not shown while the design-speed filter is narrowed.',
     'stats-note-shared': '“On national rail” covers national lines and stations with regional service, counted under their system; their line km also count under National Rail. Lines where regional service is planned count as under construction.',
     'stats-set-national': 'National Rail', 'stats-short-national': 'National Rail', 'stats-tab-prov': 'By province', 'stats-prov': 'Province',
     'stats-allprov': 'All provinces in view', 'stats-nat-excluded': 'Exclude National Rail is on. Turn it off to see national rail statistics.',
@@ -3040,10 +3042,17 @@ function cityAggregates(data) {
 // Extra note wherever 国铁共线 features are part of the figures
 const sharedNote = () => STATS_LINES.some(k => SHARED[k]) ? ' ' + T('stats-note-shared') : '';
 
+// 设计速度 narrowed (any speed chip off): stations have no design speed, so station counts are not shown
+const speedNarrowed = data => byProv() && !!statsSpeedSel && [...allValues(data, 'speed')].some(v => !statsSpeedSel.has(v));
+
 function renderCityStats(data) {
-  const rows = cityAggregates(data);
+  const noStns = speedNarrowed(data);
+  let rows = cityAggregates(data);
+  if (noStns) rows = rows.filter(r => r.lines > 0);               // provinces that only had stations drop out
   const groups = STATS_GROUPS.filter(g => statsStatusSel.has(g));
+  if (noStns && statsSort.col === 'stns') statsSort = { col: groups[0] || 'lines', dir: -1 };
   if (!groups.includes(statsSort.col) && !['city', 'lines', 'stns'].includes(statsSort.col)) statsSort = { col: groups[0] || 'lines', dir: -1 };
+  const stn = n => noStns ? '—' : fmtInt(n);
   const filters = statsFiltersHtml(data);
   if (!rows.length) { statsBody.innerHTML = filters + `<div class="stats-busy">${T('stats-empty')}</div>`; wireStatsFilters(data); return; }
   const { col, dir } = statsSort;
@@ -3059,15 +3068,16 @@ function renderCityStats(data) {
     <table class="stats-table">
       <thead><tr>${cols.map(([c, label]) => `<th data-col="${esc(c)}" class="${c === col ? 'sorted' : ''}">${esc(label)}${arrow(c)}</th>`).join('')}</tr></thead>
       <tbody>
-        <tr class="total"><td>${T('stats-total')} (${rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${fmtInt(tot.stns)}</td></tr>
-        ${rows.map(r => `<tr class="city-row" data-city="${esc(r.city)}"><td>${statsExpanded.has(r.city) ? '▾' : '▸'} ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${fmtInt(r.stns)}</td></tr>` +
-          r.subs.map(x => `<tr class="sub-row"><td>└ ${esc(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${fmtInt(x.stns)}</td></tr>`).join('') +
+        <tr class="total"><td>${T('stats-total')} (${rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${stn(tot.stns)}</td></tr>
+        ${rows.map(r => `<tr class="city-row" data-city="${esc(r.city)}"><td>${statsExpanded.has(r.city) ? '▾' : '▸'} ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${stn(r.stns)}</td></tr>` +
+          r.subs.map(x => `<tr class="sub-row"><td>└ ${esc(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${stn(x.stns)}</td></tr>`).join('') +
           (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => esc(x.n)).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
-    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}</div>`;
+    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}</div>`;
   statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
     const c = th.dataset.col;
+    if (noStns && c === 'stns') return;
     statsSort = { col: c, dir: c === statsSort.col ? -statsSort.dir : (c === 'city' ? 1 : -1) };
     renderCityStats(data);
   });
