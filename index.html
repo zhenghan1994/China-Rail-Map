@@ -2686,7 +2686,6 @@ const STATS_SETS = [
   { id: 'regional', label: 'stats-set-regional', short: 'stats-short-regional', lines: 'intercitylines', stations: 'intercitystations' },
   { id: 'national', label: 'stats-set-national', short: 'stats-short-national', lines: 'natlines',       stations: 'natstations', byProvince: true },
 ];
-const URBAN_SETS = STATS_SETS.filter(x => !x.byProvince);
 // Regional Rail tab also counts national lines / stations with regional (市域) service that carry a SystemLocation
 // (国铁共线). They are read from the national layers under their own keys so the national tab is unaffected.
 const SHARED = {
@@ -2722,11 +2721,8 @@ function setStatsSet(id) {
   statsCity = ''; statsModeSel = null; statsSpeedSel = null; statsExpanded = new Set();
   markStatsSets();
 }
-// In 增长趋势, metro and regional share one chart, so both tabs light up together
 function markStatsSets() {
-  const growthUrban = statsTab === 'growth' && !statsSet.byProvince;
-  document.querySelectorAll('#statsSets button').forEach(b => b.classList.toggle('active',
-    b.dataset.set === statsSet.id || (growthUrban && URBAN_SETS.some(x => x.id === b.dataset.set))));
+  document.querySelectorAll('#statsSets button').forEach(b => b.classList.toggle('active', b.dataset.set === statsSet.id));
 }
 document.getElementById('statsSets').innerHTML = STATS_SETS.map(x =>
   `<button data-set="${x.id}" data-i18n="${x.label}" class="${x === statsSet ? 'active' : ''}">${T(x.label)}</button>`).join('');
@@ -2860,8 +2856,8 @@ let statsGen = 0;
 async function renderStats() {
   if (statsPanel.hidden) return;
   const gen = ++statsGen;
-  // 按系统 / 按省份: one layer per tab. 增长趋势: metro and regional together (one line each); national on its own.
-  const sets = statsTab === 'growth' && !statsSet.byProvince ? URBAN_SETS : [statsSet];
+  // One layer set per tab, in every view (增长趋势 included: each tab has its own chart)
+  const sets = [statsSet];
   STATS_LINES = sets.flatMap(x => [x.lines, x.sharedLines].filter(Boolean));
   STATS_STNS  = sets.flatMap(x => [x.stations, x.sharedStations].filter(Boolean));
   markStatsSets();
