@@ -2820,7 +2820,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'SegmentName', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
       // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
@@ -2837,7 +2837,7 @@ async function statsData(set) {
       const svc = fld(layer, 'Service');
       const where = `${sys} IS NOT NULL AND ${sys} <> '' AND (${of} IS NOT NULL` +
                     (k === 'iuNatStns' && svc ? ` OR ${svc} = 'Interurban Rail')` : ')');
-      const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length', 'OpenDate', 'CloseDate', 'City',
+      const want = ['Name', 'SegmentName', 'Status', 'ServiceType', 'Service', 'Length', 'OpenDate', 'CloseDate', 'City',
                     'TrackNumber', 'TotalTrackNumber', c.of, c.cf, 'SystemLocation'].map(n => fld(layer, n)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = (await queryAll(layer, { where, outFields: [layer.objectIdField, ...new Set(want)], ...area }))
@@ -2987,7 +2987,9 @@ function interlined(layer, a) {
 }
 function statsKm(layer, k, a) {
   if (interlined(layer, a)) return 0;
-  if (typeof a.Name === 'string' && a.Name.trim().endsWith('联络线')) return 0;   // connecting lines (联络线): no km; the line still counts in Lines
+  // connecting lines: Name or SegmentName is / contains 联络线 → no km; the line still counts in Lines
+  const sn = fld(layer, 'SegmentName');
+  if ([a.Name, sn ? a[sn] : null].some(v => typeof v === 'string' && v.includes('联络线'))) return 0;
   const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
   if (k !== 'intercitylines' && k !== 'natlines' && k !== 'iuNatLines') return km;
   const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
