@@ -2693,7 +2693,7 @@ const STATS_SETS = [
 // (国铁共线). They are read from the national layers under their own keys so the national tab is unaffected.
 const SHARED = {
   iuNatLines: { src: 'natlines',    gate: 'intercitylines',    of: 'Regional_StartDate',   cf: 'Regional_EndDate' },
-  iuNatStns:  { src: 'natstations', gate: 'intercitystations', of: 'Interurban_StartDate', cf: 'Interurban_EndDate' },
+  iuNatStns:  { src: 'natstations', gate: 'intercitystations', of: 'Regional_StartDate',   cf: 'Regional_EndDate' },
 };
 STATS_SETS[1].sharedLines = 'iuNatLines'; STATS_SETS[1].sharedStations = 'iuNatStns';
 const SHARED_MODE = '__shared';
