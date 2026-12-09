@@ -315,15 +315,6 @@ header {
   font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted2);
   z-index: 30; pointer-events: none; backdrop-filter: blur(8px);
 }
-.zoom-badge {
-  position: absolute; bottom: 28px; right: 12px;
-  transform: translateX(calc(-100% - 8px));
-  background: rgba(10,12,16,0.85); border: 1px solid var(--border2);
-  padding: 4px 8px; border-radius: 4px;
-  font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--accent);
-  z-index: 30; pointer-events: none; backdrop-filter: blur(8px);
-}
-
 .sidebar-toggle {
   background: var(--panel2); border: 1px solid var(--border2);
   color: var(--muted2); width: 30px; height: 30px; border-radius: 4px;
@@ -553,7 +544,6 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   .svc-row { padding: 6px 0; }
 
   .coord-bar { display: none; }                         /* no pointer coordinates on touch */
-  .zoom-badge { font-size: 9px; padding: 3px 6px; bottom: 54px; right: 8px; transform: none; }
   .time-slider-wrap { bottom: 64px; width: calc(100% - 16px); }
   .map-popup-content { max-width: calc(100vw - 32px) !important; min-width: 0; }
   .stats-panel { left: 8px; right: 8px; top: 8px; width: auto; max-height: calc(100% - 56px); }
@@ -703,7 +693,6 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
       </div>
       <div class="stats-body" id="statsBody"></div>
     </div>
-    <div class="zoom-badge" id="zoomBadge">z11</div>
     <div class="coord-bar" id="coordBar">—</div>
   </div>
 </div>
@@ -1787,7 +1776,6 @@ let zoomBucket = null;
 reactiveUtils.watch(() => view.stationary && currentZoom(), () => {
   if (!view.stationary) return;
   const z = currentZoom();
-  document.getElementById('zoomBadge').textContent = 'z' + z;
   const b = `${z >= 10}|${z >= 11}`;
   if (b !== zoomBucket) {
     zoomBucket = b;
