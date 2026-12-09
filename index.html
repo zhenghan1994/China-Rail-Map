@@ -3216,7 +3216,7 @@ function openSeasonOf(v) {
 }
 function openSeries(data) {
   const y0 = new Date().getFullYear(), years = [y0, y0 + 1];
-  const bins = new Map(), other = new Set();
+  const bins = new globalThis.Map(), other = new Set();   // `Map` is the ArcGIS class here
   years.forEach(y => { for (let q = 1; q <= 4; q++) bins.set(`${y}Q${q}`, { y, q, done: 0, todo: 0 }); });
   for (const k of STATS_LINES) {
     if (!statsLayerOn(k) || SHARED[k]) continue;
