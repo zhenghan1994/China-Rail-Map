@@ -475,6 +475,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 }
 .stats-legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; border-radius: 1px; }
 .stats-chart { position: relative; }
+.stats-open-year { font-size: 12px; font-weight: 600; color: var(--text); margin: 6px 0 2px; }
 .stats-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .stats-chart .axis text { fill: var(--muted2); font-size: 10px; font-family: 'JetBrains Mono', monospace; }
 .stats-chart .grid line { stroke: var(--border); stroke-width: 1; }
@@ -3261,18 +3262,22 @@ function renderOpenStats(data) {
       <table class="stats-table"><thead><tr><th></th><th>${T('stats-open-done')} (km)</th><th>${T('stats-open-todo')} (km)</th></tr></thead>
       <tbody>${bars.map(b => `<tr><td>${esc(b.full)}</td><td>${fmtKm(b.done)}</td><td>${fmtKm(b.todo)}</td></tr>`).join('')}</tbody></table>` + note;
   } else {
-    statsBody.innerHTML = controls + `<div class="stats-chart" id="statsChart"></div>` + note;
-    drawOpenChart(document.getElementById('statsChart'), bars);
+    // one chart per year, on a shared km scale so the two years compare at a glance
+    const years = [...new Set(bars.map(b => b.y))];
+    const vmax = Math.max(1, ...bars.map(b => b.done + b.todo));
+    statsBody.innerHTML = controls + years.map(yr =>
+      `<div class="stats-open-year">${yr}</div><div class="stats-chart" id="statsChart${yr}"></div>`).join('') + note;
+    years.forEach(yr => drawOpenChart(document.getElementById('statsChart' + yr), bars.filter(b => b.y === yr), vmax));
   }
   wireStatsFilters(data);
   document.getElementById('statsCitySel').onchange = e => { statsCity = e.target.value; renderOpenStats(data); };
   document.getElementById('statsViewToggle').onclick = () => { statsShowTable = !statsShowTable; renderOpenStats(data); };
 }
-function drawOpenChart(el, bars) {
-  const W = Math.max(260, el.clientWidth || 360), H = 220;
-  const m = { l: 44, r: 8, t: 10, b: 36 };
+function drawOpenChart(el, bars, vmaxAll) {
+  const W = Math.max(260, el.clientWidth || 360), H = 170;
+  const m = { l: 44, r: 8, t: 10, b: 22 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b, n = bars.length;
-  const vmax = Math.max(1, ...bars.map(b => b.done + b.todo));
+  const vmax = vmaxAll || Math.max(1, ...bars.map(b => b.done + b.todo));
   const raw = vmax / 5, p10 = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p10;
   const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p10;
   const ymax = Math.ceil(vmax / step) * step;
@@ -3280,15 +3285,12 @@ function drawOpenChart(el, bars) {
   const slot = iw / n, bw = Math.max(6, slot * 0.62), x = i => m.l + slot * i + (slot - bw) / 2;
   const yTicks = Array.from({ length: Math.round(ymax / step) + 1 }, (_, i) => i * step);
   const kmFmt = v => v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : String(Math.round(v));
-  const years = [...new Set(bars.map(b => b.y))];
-  const yearSpan = yr => { const ix = bars.map((b, i) => b.y === yr ? i : -1).filter(i => i >= 0); return [ix[0], ix[ix.length - 1]]; };
   el.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T('stats-tab-open'))}">
       <g class="grid">${yTicks.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/>`).join('')}</g>
       <g class="axis">
         ${yTicks.map(v => `<text x="${m.l - 6}" y="${y(v) + 3}" text-anchor="end">${kmFmt(v)}</text>`).join('')}
-        ${bars.map((b, i) => `<text x="${x(i) + bw / 2}" y="${H - m.b + 13}" text-anchor="middle">${esc(b.q ? 'Q' + b.q : '?')}</text>`).join('')}
-        ${years.map(yr => { const [a, z] = yearSpan(yr); return `<text x="${(x(a) + x(z) + bw) / 2}" y="${H - 6}" text-anchor="middle">${yr}</text>`; }).join('')}
+        ${bars.map((b, i) => `<text x="${x(i) + bw / 2}" y="${H - m.b + 14}" text-anchor="middle">${esc(b.q ? 'Q' + b.q : T('stats-open-tbd'))}</text>`).join('')}
       </g>
       ${bars.map((b, i) => `
         <rect x="${x(i)}" y="${y(b.done)}" width="${bw}" height="${y(0) - y(b.done)}" fill="var(--s1)"/>
