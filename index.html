@@ -925,8 +925,8 @@ function lineDash(g) {
 
 function interurbanDash(p) {
   const now = Date.now();
-  const openMs  = p.OpenInterurbandate  ? new Date(p.OpenInterurbandate).getTime()  : null;
-  const closeMs = p.CloseInterurbanDate ? new Date(p.CloseInterurbanDate).getTime() : null;
+  const openMs  = p.Regional_StartDate  ? new Date(p.Regional_StartDate).getTime()  : null;
+  const closeMs = p.Regional_EndDate ? new Date(p.Regional_EndDate).getTime() : null;
   if (openMs != null) {
     const active = openMs <= now && (closeMs == null || closeMs > now);
     return active ? null : lineDash('建设中');
@@ -937,8 +937,8 @@ function interurbanDash(p) {
 // National-rail white centerline: 'none' | 'solid' | 'dash' (same rule as the Leaflet draw code)
 function natClCode(p) {
   const now = Date.now();
-  const openMs  = p.OpenInterurbandate  ? new Date(p.OpenInterurbandate).getTime()  : null;
-  const closeMs = p.CloseInterurbanDate ? new Date(p.CloseInterurbanDate).getTime() : null;
+  const openMs  = p.Regional_StartDate  ? new Date(p.Regional_StartDate).getTime()  : null;
+  const closeMs = p.Regional_EndDate ? new Date(p.Regional_EndDate).getTime() : null;
   const interurbanActive = openMs != null && (closeMs == null || closeMs > now);
   if (!interurbanActive) return 'none';
   return interurbanDash(p) ? 'dash' : 'solid';
@@ -1015,11 +1015,11 @@ const NAT_SVC_DEFS = [
 
 function natSvcCategory(p) {
   const isRPR   = p.ServiceType === 'Regional Passenger Rail';
-  const hasOpen = p.OpenInterurbandate  != null && p.OpenInterurbandate  !== '';
-  const hasClose= p.CloseInterurbanDate != null && p.CloseInterurbanDate !== '';
+  const hasOpen = p.Regional_StartDate  != null && p.Regional_StartDate  !== '';
+  const hasClose= p.Regional_EndDate != null && p.Regional_EndDate !== '';
   const now     = Date.now();
-  const openMs  = hasOpen  ? new Date(p.OpenInterurbandate).getTime()  : null;
-  const closeMs = hasClose ? new Date(p.CloseInterurbanDate).getTime() : null;
+  const openMs  = hasOpen  ? new Date(p.Regional_StartDate).getTime()  : null;
+  const closeMs = hasClose ? new Date(p.Regional_EndDate).getTime() : null;
   const active  = openMs != null && openMs <= now && (closeMs == null || closeMs > now);
   const planned = openMs != null && openMs >  now;
   if (isRPR) return active ? 'rpr-iu' : planned ? 'rpr-iu-pl' : 'rpr';
@@ -1027,8 +1027,8 @@ function natSvcCategory(p) {
 }
 
 function natServiceLabel(p) {
-  const hasOpen  = p.OpenInterurbandate  != null && p.OpenInterurbandate  !== '';
-  const hasClose = p.CloseInterurbanDate != null && p.CloseInterurbanDate !== '';
+  const hasOpen  = p.Regional_StartDate  != null && p.Regional_StartDate  !== '';
+  const hasClose = p.Regional_EndDate != null && p.Regional_EndDate !== '';
   const base = (!hasOpen || hasClose) ? p.ServiceType : (p.ServiceType + ' (兼顾市域)');
   return (base || '')
     .replace('Regional Passenger Rail', '国铁客运专线')
@@ -1291,8 +1291,8 @@ function sv(v) {
 const ARC_NAT = `
 function natCat() {
   var rpr = $feature.ServiceType == 'Regional Passenger Rail';
-  var craw = $feature.CloseInterurbanDate;
-  var o = toD($feature.OpenInterurbandate);
+  var craw = $feature.Regional_EndDate;
+  var o = toD($feature.Regional_StartDate);
   var c = toD(craw);
   var n = Now();
   var closeOk = IsEmpty(craw) || (!IsEmpty(c) && c > n);
@@ -1308,9 +1308,9 @@ function natCat() {
   return 'nr';
 }
 function clCode() {
-  var oraw = $feature.OpenInterurbandate;
+  var oraw = $feature.Regional_StartDate;
   if (IsEmpty(oraw)) { return 'none'; }
-  var craw = $feature.CloseInterurbanDate;
+  var craw = $feature.Regional_EndDate;
   var o = toD(oraw);
   var c = toD(craw);
   var n = Now();
@@ -2606,7 +2606,7 @@ async function loadAll() {
     natHasTTN = L.natlines.fields.some(f => f.name === 'TotalTrackNumber');
     if (!natHasTTN) console.warn('National rail layer has no TotalTrackNumber field — double-track offsets cannot be applied');
     meta.natCombos = await distinct(L.natlines,
-      ['ServiceType', 'TrackNumber', ...(natHasTTN ? ['TotalTrackNumber'] : []), 'OpenInterurbandate', 'CloseInterurbanDate']);
+      ['ServiceType', 'TrackNumber', ...(natHasTTN ? ['TotalTrackNumber'] : []), 'Regional_StartDate', 'Regional_EndDate']);
     buildNatServiceButtons(new Set(meta.natCombos.map(natSvcCategory)));
     renderNatLines();
     ready.natlines = true; applyVisibility();
@@ -2692,7 +2692,7 @@ const STATS_SETS = [
 // Regional Rail tab also counts national lines / stations with regional (市域) service that carry a SystemLocation
 // (国铁共线). They are read from the national layers under their own keys so the national tab is unaffected.
 const SHARED = {
-  iuNatLines: { src: 'natlines',    gate: 'intercitylines',    of: 'OpenInterurbandate',   cf: 'CloseInterurbanDate' },
+  iuNatLines: { src: 'natlines',    gate: 'intercitylines',    of: 'Regional_StartDate',   cf: 'Regional_EndDate' },
   iuNatStns:  { src: 'natstations', gate: 'intercitystations', of: 'Interurban_StartDate', cf: 'Interurban_EndDate' },
 };
 STATS_SETS[1].sharedLines = 'iuNatLines'; STATS_SETS[1].sharedStations = 'iuNatStns';
