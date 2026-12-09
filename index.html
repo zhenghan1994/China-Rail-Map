@@ -451,6 +451,7 @@ header {
 .stats-sets { border-bottom: none; padding-bottom: 6px; }
 .stats-sets button { font-size: 13px; font-weight: 600; padding: 5px 12px; }
 .stats-views button { font-size: 11px; padding: 3px 9px; }
+.stats-views button[hidden] { display: none; }
 .stats-body { overflow: auto; padding: 10px 14px 14px; }
 .stats-note { font-size: 10px; color: var(--muted2); margin-top: 8px; line-height: 1.5; }
 .stats-busy { color: var(--muted2); padding: 16px 0; }
@@ -697,6 +698,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
       <div class="stats-tabs stats-views">
         <button data-tab="city" class="active" data-i18n="stats-tab-city">按系统</button>
         <button data-tab="growth" data-i18n="stats-tab-growth">增长趋势</button>
+        <button data-tab="open" data-i18n="stats-tab-open">开通计划</button>
       </div>
       <div class="stats-body" id="statsBody"></div>
     </div>
@@ -764,6 +766,9 @@ const STRINGS = {
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '设计速度',
     'stats-shared': '国铁共线',
+    'stats-tab-open': '开通计划', 'stats-open-done': '已开通', 'stats-open-todo': '未开通', 'stats-open-tbd': '季度未定',
+    'stats-note-open': '按计划开通季度汇总预计于今明两年开通的线路里程；是否已开通按线路状态区分（运营中为已开通，开通日期尚未到的计为未开通）。不计车站。',
+    'stats-note-open-other': n => `另有 ${n} 条线路的开通季度写法无法识别，未计入。`,
     'stats-note-speed-stns': '车站没有设计速度，按设计速度筛选时不显示车站数。',
     'stats-note-shared': '“国铁共线”为开行市域列车的国家铁路线路与车站，按所属系统计入；其线路里程同时计入“国家铁路”。计划开行市域列车的线路计为在建。',
     'stats-set-national': '国家铁路', 'stats-short-national': '国家铁路', 'stats-tab-prov': '按省份', 'stats-prov': '省份',
@@ -830,6 +835,9 @@ const STRINGS = {
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Design speed',
     'stats-shared': 'On national rail',
+    'stats-tab-open': 'Openings', 'stats-open-done': 'Opened', 'stats-open-todo': 'Not yet open', 'stats-open-tbd': 'Quarter TBD',
+    'stats-note-open': 'Km of lines expected to open this year and next, by planned opening quarter; opened or not comes from each line\'s status (operating = opened, unless its opening date is still ahead). Stations are not counted.',
+    'stats-note-open-other': n => `${n} more line(s) have an opening season written in a form that can't be read, and are left out.`,
     'stats-note-speed-stns': 'Stations have no design speed, so station counts are not shown while the design-speed filter is narrowed.',
     'stats-note-shared': '“On national rail” covers national lines and stations with regional service, counted under their system; their line km also count under National Rail. Lines where regional service is planned count as under construction.',
     'stats-set-national': 'National Rail', 'stats-short-national': 'National Rail', 'stats-tab-prov': 'By province', 'stats-prov': 'Province',
@@ -2818,7 +2826,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'SegmentName', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'SegmentName', 'OpenSeason', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
       // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
@@ -2861,6 +2869,12 @@ async function renderStats() {
   STATS_LINES = sets.flatMap(x => [x.lines, x.sharedLines].filter(Boolean));
   STATS_STNS  = sets.flatMap(x => [x.stations, x.sharedStations].filter(Boolean));
   markStatsSets();
+  const openBtn = statsPanel.querySelector('.stats-views button[data-tab="open"]');
+  openBtn.hidden = statsSet.id !== 'metro';                       // 开通计划: urban rail only
+  if (statsTab === 'open' && openBtn.hidden) {
+    statsTab = 'city';
+    statsPanel.querySelectorAll('.stats-views button').forEach(x => x.classList.toggle('active', x.dataset.tab === 'city'));
+  }
   const cityTabBtn = statsPanel.querySelector('.stats-views button[data-tab="city"]');
   cityTabBtn.setAttribute('data-i18n', byProv() ? 'stats-tab-prov' : 'stats-tab-city');
   cityTabBtn.textContent = T(byProv() ? 'stats-tab-prov' : 'stats-tab-city');
@@ -2875,7 +2889,7 @@ async function renderStats() {
     const excluded = urbanOnly && sets.some(x => !URBAN_LAYERS.includes(x.lines));
     statsBody.innerHTML = `<div class="stats-busy">${T(excluded ? 'stats-nat-excluded' : 'stats-layer-off')}</div>`; return;
   }
-  if (statsTab === 'city') renderCityStats(data); else renderGrowthStats(data);
+  if (statsTab === 'city') renderCityStats(data); else if (statsTab === 'open') renderOpenStats(data); else renderGrowthStats(data);
 }
 
 // Cross-filtering: the 类型 / 设计速度 chip rows list only values found among features that pass the status filter,
@@ -2887,10 +2901,10 @@ function filteredFeats(data, except) {
     if (!statsLayerOn(k)) continue;
     const layer = SL(k);
     for (const a of data[k] || []) {
-      if (!statusOn(statsGroupOf(k, a))) continue;
+      if (!statusOn(statsTab === 'open' ? openGroup(a, layer) : statsGroupOf(k, a))) continue;
       if (except !== 'mode' && !modeOn(a)) continue;
       if (except !== 'speed' && !speedOn(layer, a)) continue;
-      if (statsTab === 'growth' && statsCity && cityOf(layer, a) !== statsCity) continue;
+      if (statsTab !== 'city' && statsCity && cityOf(layer, a) !== statsCity) continue;
       out.push({ k, layer, a });
     }
   }
@@ -3176,6 +3190,126 @@ function renderGrowthStats(data) {
   wireStatsFilters(data);
   document.getElementById('statsCitySel').onchange = e => { statsCity = e.target.value; renderGrowthStats(data); };
   document.getElementById('statsViewToggle').onclick = () => { statsShowTable = !statsShowTable; renderGrowthStats(data); };
+}
+
+// ── 开通计划 (urban rail): km expected to open this year and next, by OpenSeason quarter ──
+// Quarter from OpenSeason (e.g. 2026Q3, or just 2026 = quarter not decided); opened or not from Status.
+// Opened = Status 运营中, except a 运营中 line whose OpenDate is still in the future counts as 建设中 (not yet open).
+// Not yet open = any other status that passes the status filter.
+function openGroup(a, layer) {
+  if (a.Status === '已停用' || isHidden(a)) return null;
+  const g = statusGroup(a.Status);
+  if (g === '其他') return null;
+  if (g === '运营中') {
+    const of = layer && fld(layer, 'OpenDate'), od = of ? toMs(a[of]) : null;
+    if (od != null && od > Date.now()) return '建设中';
+  }
+  return g;
+}
+function openSeasonOf(v) {
+  const t = v == null ? '' : String(v).trim();
+  let m = t.match(/^(\d{4})\s*[Qq]\s*([1-4])$/);
+  if (m) return { y: +m[1], q: +m[2] };
+  m = t.match(/^(\d{4})$/);
+  if (m) return { y: +m[1], q: 0 };                            // year only: quarter not decided
+  return t ? { other: t } : null;
+}
+function openSeries(data) {
+  const y0 = new Date().getFullYear(), years = [y0, y0 + 1];
+  const bins = new Map(), other = new Set();
+  years.forEach(y => { for (let q = 1; q <= 4; q++) bins.set(`${y}Q${q}`, { y, q, done: 0, todo: 0 }); });
+  for (const k of STATS_LINES) {
+    if (!statsLayerOn(k) || SHARED[k]) continue;
+    const layer = SL(k), sf = fld(layer, 'OpenSeason');
+    if (!sf) continue;
+    for (const a of data[k] || []) {
+      const g = openGroup(a, layer);
+      if (!g || !statusOn(g) || !modeOn(a) || (statsCity && cityOf(layer, a) !== statsCity)) continue;
+      const s = openSeasonOf(a[sf]);
+      if (!s) continue;
+      if (s.other) { if (years.some(y => s.other.includes(String(y)))) other.add(a.Name || s.other); continue; }
+      if (!years.includes(s.y)) continue;
+      const key = s.q ? `${s.y}Q${s.q}` : `${s.y}?`;
+      if (!bins.has(key)) bins.set(key, { y: s.y, q: 0, done: 0, todo: 0 });
+      bins.get(key)[g === '运营中' ? 'done' : 'todo'] += statsKm(layer, k, a);
+    }
+  }
+  const order = b => b.y * 10 + (b.q || 5);                    // 季度未定 after Q4 of its year
+  const bars = [...bins.values()].sort((a, b) => order(a) - order(b))
+    .map(b => ({ ...b, label: b.q ? `Q${b.q}` : T('stats-open-tbd'), full: b.q ? `${b.y} Q${b.q}` : `${b.y} ${T('stats-open-tbd')}` }));
+  return { bars, years, other: other.size };
+}
+function renderOpenStats(data) {
+  const cities = cityAggregates(data).sort((a, b) => b.op - a.op).map(r => r.city);
+  if (statsCity && !cities.includes(statsCity)) statsCity = '';
+  const { bars, other } = openSeries(data);
+  const legend = `<span class="stats-legend"><span><i style="background:var(--s1);height:8px"></i>${T('stats-open-done')}</span><span><i style="background:var(--s1l);height:8px"></i>${T('stats-open-todo')}</span></span>`;
+  const controls = statsFiltersHtml(data) + `
+    <div class="stats-controls">
+      <select id="statsCitySel">
+        <option value="">${T('stats-allcities')}</option>
+        ${cities.map(c => `<option value="${esc(c)}" ${c === statsCity ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+      </select>
+      ${legend}
+      <button class="stats-link" id="statsViewToggle">${T(statsShowTable ? 'stats-chart' : 'stats-table')}</button>
+    </div>`;
+  const note = `<div class="stats-note">${T('stats-note-open')}${other ? ' ' + T('stats-note-open-other')(other) : ''}</div>`;
+  if (bars.every(b => !b.done && !b.todo)) {
+    statsBody.innerHTML = controls + `<div class="stats-busy">${T('stats-empty')}</div>` + note;
+  } else if (statsShowTable) {
+    statsBody.innerHTML = controls + `
+      <table class="stats-table"><thead><tr><th></th><th>${T('stats-open-done')} (km)</th><th>${T('stats-open-todo')} (km)</th></tr></thead>
+      <tbody>${bars.map(b => `<tr><td>${esc(b.full)}</td><td>${fmtKm(b.done)}</td><td>${fmtKm(b.todo)}</td></tr>`).join('')}</tbody></table>` + note;
+  } else {
+    statsBody.innerHTML = controls + `<div class="stats-chart" id="statsChart"></div>` + note;
+    drawOpenChart(document.getElementById('statsChart'), bars);
+  }
+  wireStatsFilters(data);
+  document.getElementById('statsCitySel').onchange = e => { statsCity = e.target.value; renderOpenStats(data); };
+  document.getElementById('statsViewToggle').onclick = () => { statsShowTable = !statsShowTable; renderOpenStats(data); };
+}
+function drawOpenChart(el, bars) {
+  const W = Math.max(260, el.clientWidth || 360), H = 220;
+  const m = { l: 44, r: 8, t: 10, b: 36 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, n = bars.length;
+  const vmax = Math.max(1, ...bars.map(b => b.done + b.todo));
+  const raw = vmax / 5, p10 = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p10;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p10;
+  const ymax = Math.ceil(vmax / step) * step;
+  const y = v => m.t + ih - (v / ymax) * ih;
+  const slot = iw / n, bw = Math.max(6, slot * 0.62), x = i => m.l + slot * i + (slot - bw) / 2;
+  const yTicks = Array.from({ length: Math.round(ymax / step) + 1 }, (_, i) => i * step);
+  const kmFmt = v => v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : String(Math.round(v));
+  const years = [...new Set(bars.map(b => b.y))];
+  const yearSpan = yr => { const ix = bars.map((b, i) => b.y === yr ? i : -1).filter(i => i >= 0); return [ix[0], ix[ix.length - 1]]; };
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T('stats-tab-open'))}">
+      <g class="grid">${yTicks.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/>`).join('')}</g>
+      <g class="axis">
+        ${yTicks.map(v => `<text x="${m.l - 6}" y="${y(v) + 3}" text-anchor="end">${kmFmt(v)}</text>`).join('')}
+        ${bars.map((b, i) => `<text x="${x(i) + bw / 2}" y="${H - m.b + 13}" text-anchor="middle">${esc(b.q ? 'Q' + b.q : '?')}</text>`).join('')}
+        ${years.map(yr => { const [a, z] = yearSpan(yr); return `<text x="${(x(a) + x(z) + bw) / 2}" y="${H - 6}" text-anchor="middle">${yr}</text>`; }).join('')}
+      </g>
+      ${bars.map((b, i) => `
+        <rect x="${x(i)}" y="${y(b.done)}" width="${bw}" height="${y(0) - y(b.done)}" fill="var(--s1)"/>
+        <rect x="${x(i)}" y="${y(b.done + b.todo)}" width="${bw}" height="${y(b.done) - y(b.done + b.todo)}" fill="var(--s1l)"/>
+        <rect class="hit" data-i="${i}" x="${m.l + slot * i}" y="${m.t}" width="${slot}" height="${ih}" fill="transparent"/>`).join('')}
+    </svg>
+    <div class="stats-tip"></div>`;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.stats-tip');
+  const show = ev => {
+    const t = ev.target.closest('.hit'); if (!t) return;
+    const b = bars[+t.dataset.i], r = svg.getBoundingClientRect();
+    tip.innerHTML = `<b>${esc(b.full)}</b><div><i style="background:var(--s1)"></i>${T('stats-open-done')}: ${fmtKm(b.done)} ${KM()}</div>` +
+                    `<div><i style="background:var(--s1l)"></i>${T('stats-open-todo')}: ${fmtKm(b.todo)} ${KM()}</div>`;
+    tip.style.display = 'block';
+    const px = (x(+t.dataset.i) + bw / 2) * (r.width / W), tw = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(0, px + 10), r.width - tw) + 'px';
+    tip.style.top = '4px';
+  };
+  svg.addEventListener('pointermove', show);
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
 }
 
 function drawGrowthChart(el, points, series) {
