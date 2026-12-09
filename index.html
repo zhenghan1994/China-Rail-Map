@@ -467,6 +467,11 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; border-radius: 1px; }
 .stats-chart { position: relative; }
 .stats-open-year { font-size: 12px; font-weight: 600; color: var(--text); margin: 6px 0 2px; }
+.stats-sysbar { display: grid; grid-template-columns: minmax(3.5em, 6em) 1fr 4.2em; gap: 6px; align-items: center; font-size: 11px; margin: 3px 0; }
+.stats-sysbar .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.stats-sysbar .bar { display: flex; height: 10px; }
+.stats-sysbar .bar i { display: block; height: 100%; }
+.stats-sysbar .v { text-align: right; font-family: 'JetBrains Mono', monospace; color: var(--muted2); }
 .stats-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .stats-chart .axis text { fill: var(--muted2); font-size: 10px; font-family: 'JetBrains Mono', monospace; }
 .stats-chart .grid line { stroke: var(--border); stroke-width: 1; }
@@ -756,7 +761,7 @@ const STRINGS = {
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '设计速度',
     'stats-shared': '国铁共线',
-    'stats-tab-open': '开通计划', 'stats-open-done': '已开通', 'stats-open-todo': '未开通', 'stats-open-tbd': '季度未定',
+    'stats-tab-open': '开通计划', 'stats-open-bysys': '按系统开通', 'stats-open-back': '返回表格', 'stats-open-none': '无', 'stats-open-done': '已开通', 'stats-open-todo': '未开通', 'stats-open-tbd': '季度未定',
     'stats-note-open': '按计划开通季度汇总预计于今明两年开通的线路里程；是否已开通按线路状态区分（运营中为已开通，开通日期尚未到的计为未开通）。不计车站。',
     'stats-note-open-other': n => `另有 ${n} 条线路的开通季度写法无法识别，未计入。`,
     'stats-note-speed-stns': '车站没有设计速度，按设计速度筛选时不显示车站数。',
@@ -825,7 +830,7 @@ const STRINGS = {
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Design speed',
     'stats-shared': 'On national rail',
-    'stats-tab-open': 'Openings', 'stats-open-done': 'Opened', 'stats-open-todo': 'Not yet open', 'stats-open-tbd': 'Quarter TBD',
+    'stats-tab-open': 'Openings', 'stats-open-bysys': 'Openings by system', 'stats-open-back': 'Back to table', 'stats-open-none': 'None', 'stats-open-done': 'Opened', 'stats-open-todo': 'Not yet open', 'stats-open-tbd': 'Quarter TBD',
     'stats-note-open': 'Km of lines expected to open this year and next, by planned opening quarter; opened or not comes from each line\'s status (operating = opened, unless its opening date is still ahead). Stations are not counted.',
     'stats-note-open-other': n => `${n} more line(s) have an opening season written in a form that can't be read, and are left out.`,
     'stats-note-speed-stns': 'Stations have no design speed, so station counts are not shown while the design-speed filter is narrowed.',
@@ -2675,6 +2680,7 @@ let statsScopeAll = true;          // true = whole layer (default), false = curr
 const scopeAllFor = set => statsScopeAll || !!set.byProvince;
 const scopeAll = () => scopeAllFor(statsSet);
 let statsModeSel = null;            // Set of service types; null = defaults (all but SVC_DEFAULT_OFF)
+let statsOpenBySys = false;          // 城市轨道交通 · 按系统: show 按系统开通 bar charts instead of the table
 let statsSpeedSel = null;           // National Rail only: Set of design speeds (as text, '' = not set); null = all
 // One layer per tab (lines + their stations).
 // National rail is grouped by province (State) rather than by system: its segments are split at provincial borders.
@@ -2884,13 +2890,15 @@ async function renderStats() {
 // Cross-filtering: the 类型 / 设计速度 chip rows list only values found among features that pass the status filter,
 // the other row and (增长趋势) the chosen system. A value that matches nothing then has no chip: on or off,
 // it would not change the figures. `except` names the row being built.
+// 开通计划 and 按系统开通 classify by Status (openGroup), not by dates
+const openMode = () => statsTab === 'open' || (statsTab === 'city' && statsOpenBySys && statsSet.id === 'metro');
 function filteredFeats(data, except) {
   const out = [];
   for (const k of [...STATS_LINES, ...STATS_STNS]) {
     if (!statsLayerOn(k)) continue;
     const layer = SL(k);
     for (const a of data[k] || []) {
-      if (!statusOn(statsTab === 'open' ? openGroup(a, layer) : statsGroupOf(k, a))) continue;
+      if (!statusOn(openMode() ? openGroup(a, layer) : statsGroupOf(k, a))) continue;
       if (except !== 'mode' && !modeOn(a)) continue;
       if (except !== 'speed' && !speedOn(layer, a)) continue;
       if (statsTab !== 'city' && statsCity && cityOf(layer, a) !== statsCity) continue;
@@ -3045,6 +3053,7 @@ const sharedNote = () => STATS_LINES.some(k => SHARED[k]) ? ' ' + T('stats-note-
 const speedNarrowed = data => byProv() && !!statsSpeedSel && [...allValues(data, 'speed')].some(v => !statsSpeedSel.has(v));
 
 function renderCityStats(data) {
+  if (statsSet.id === 'metro' && statsOpenBySys) return renderOpenBySystem(data);
   const noStns = speedNarrowed(data);
   let rows = cityAggregates(data);
   if (noStns) rows = rows.filter(r => r.lines > 0);               // provinces that only had stations drop out
@@ -3063,7 +3072,8 @@ function renderCityStats(data) {
   }
   const cols = [['city', T(byProv() ? 'stats-prov' : 'stats-city')], ...groups.map(g => [g, T('stats-km-' + g)]), ['lines', T('stats-lines')], ['stns', T('stats-stations')]];
   const arrow = c => c === col ? (dir < 0 ? ' ↓' : ' ↑') : '';
-  statsBody.innerHTML = filters + `
+  const altBtn = statsSet.id === 'metro' ? `<div class="stats-controls"><button class="stats-link" id="statsAltToggle">${T('stats-open-bysys')}</button></div>` : '';
+  statsBody.innerHTML = filters + altBtn + `
     <table class="stats-table">
       <thead><tr>${cols.map(([c, label]) => `<th data-col="${esc(c)}" class="${c === col ? 'sorted' : ''}">${esc(label)}${arrow(c)}</th>`).join('')}</tr></thead>
       <tbody>
@@ -3074,6 +3084,8 @@ function renderCityStats(data) {
       </tbody>
     </table>
     <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}</div>`;
+  const alt = document.getElementById('statsAltToggle');
+  if (alt) alt.onclick = () => { statsOpenBySys = true; renderCityStats(data); };
   statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
     const c = th.dataset.col;
     if (noStns && c === 'stns') return;
@@ -3261,6 +3273,49 @@ function renderOpenStats(data) {
   document.getElementById('statsCitySel').onchange = e => { statsCity = e.target.value; renderOpenStats(data); };
   document.getElementById('statsViewToggle').onclick = () => { statsShowTable = !statsShowTable; renderOpenStats(data); };
 }
+// 按系统开通: per year (this year and next, from today's date), km expected to open by system,
+// split 已开通 / 未开通 by Status — same rules as 开通计划 (OpenSeason year, openGroup, statsKm).
+function openBySystem(data) {
+  const y0 = new Date().getFullYear(), years = [y0, y0 + 1];
+  const per = new globalThis.Map(years.map(y => [y, new globalThis.Map()]));
+  const other = new Set();
+  for (const k of STATS_LINES) {
+    if (!statsLayerOn(k) || SHARED[k]) continue;
+    const layer = SL(k), sf = fld(layer, 'OpenSeason');
+    if (!sf) continue;
+    for (const a of data[k] || []) {
+      const g = openGroup(a, layer);
+      if (!g || !statusOn(g) || !modeOn(a)) continue;
+      const s = openSeasonOf(a[sf]);
+      if (!s) continue;
+      if (s.other) { if (years.some(y => s.other.includes(String(y)))) other.add(a.Name || s.other); continue; }
+      if (!per.has(s.y)) continue;
+      const sys = cityOf(layer, a), m = per.get(s.y);
+      if (!m.has(sys)) m.set(sys, { sys, done: 0, todo: 0 });
+      m.get(sys)[g === '运营中' ? 'done' : 'todo'] += statsKm(layer, k, a);
+    }
+  }
+  return { years, per: years.map(y => ({ y, rows: [...per.get(y).values()].filter(r => r.done + r.todo > 0)
+    .sort((a, b) => (b.done + b.todo) - (a.done + a.todo) || a.sys.localeCompare(b.sys, 'zh')) })), other: other.size };
+}
+function renderOpenBySystem(data) {
+  const { per, other } = openBySystem(data);
+  const vmax = Math.max(1, ...per.flatMap(p => p.rows.map(r => r.done + r.todo)));   // shared scale across the two years
+  const legend = `<span class="stats-legend"><span><i style="background:var(--s1);height:8px"></i>${T('stats-open-done')}</span><span><i style="background:var(--s1l);height:8px"></i>${T('stats-open-todo')}</span></span>`;
+  const pct = v => (100 * v / vmax).toFixed(2) + '%';
+  const block = p => `<div class="stats-open-year">${p.y}</div>` + (p.rows.length ? p.rows.map(r =>
+    `<div class="stats-sysbar" title="${esc(r.sys)} · ${T('stats-open-done')} ${fmtKm(r.done)} ${KM()} · ${T('stats-open-todo')} ${fmtKm(r.todo)} ${KM()}">
+       <span class="nm">${esc(r.sys)}</span>
+       <span class="bar"><i style="width:${pct(r.done)};background:var(--s1)"></i><i style="width:${pct(r.todo)};background:var(--s1l)"></i></span>
+       <span class="v">${fmtKm(r.done + r.todo)}</span></div>`).join('') : `<div class="stats-busy">${T('stats-open-none')}</div>`);
+  statsBody.innerHTML = statsFiltersHtml(data) + `
+    <div class="stats-controls">${legend}<button class="stats-link" id="statsAltToggle">${T('stats-open-back')}</button></div>` +
+    per.map(block).join('') +
+    `<div class="stats-note">${T('stats-note-open')}${other ? ' ' + T('stats-note-open-other')(other) : ''}</div>`;
+  wireStatsFilters(data);
+  document.getElementById('statsAltToggle').onclick = () => { statsOpenBySys = false; renderCityStats(data); };
+}
+
 function drawOpenChart(el, bars, vmaxAll) {
   const W = Math.max(260, el.clientWidth || 360), H = 170;
   const m = { l: 44, r: 8, t: 10, b: 22 };
