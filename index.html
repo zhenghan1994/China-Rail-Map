@@ -2826,6 +2826,7 @@ async function statsData(set) {
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
       // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
       if (set.byProvince && k === set.stations) out[k] = out[k].filter(a => a.Service !== 'Interurban Rail');
+      if (k === set.lines) out[k] = out[k].filter(a => !isLink(layer, a));
     }
     for (const [k, c] of Object.entries(SHARED)) {
       if (set[k === 'iuNatLines' ? 'sharedLines' : 'sharedStations'] !== k) continue;
@@ -2842,6 +2843,7 @@ async function statsData(set) {
                     'TrackNumber', 'TotalTrackNumber', c.of, c.cf, 'SystemLocation'].map(n => fld(layer, n)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = (await queryAll(layer, { where, outFields: [layer.objectIdField, ...new Set(want)], ...area }))
+        .filter(a => k !== 'iuNatLines' || !isLink(layer, a))
         .map(a => ({ ...a, __shared: true }));
     }
     entry.data = out; entry.pending = null;
@@ -2994,11 +2996,15 @@ function interlined(layer, a) {
   const f = fld(layer, 'Interlining');
   return !!f && a[f] != null && Number(a[f]) === 1;
 }
+// Connecting lines: Name or SegmentName is / contains 联络线. Left out of the statistics altogether
+// (dropped in statsData: no km, no line, no row, no chip); statsKm also returns 0 for them as a safeguard.
+function isLink(layer, a) {
+  const sn = fld(layer, 'SegmentName');
+  return [a.Name, sn ? a[sn] : null].some(v => typeof v === 'string' && v.includes('联络线'));
+}
 function statsKm(layer, k, a) {
   if (interlined(layer, a)) return 0;
-  // connecting lines: Name or SegmentName is / contains 联络线 → no km; the line still counts in Lines
-  const sn = fld(layer, 'SegmentName');
-  if ([a.Name, sn ? a[sn] : null].some(v => typeof v === 'string' && v.includes('联络线'))) return 0;
+  if (isLink(layer, a)) return 0;
   const lf = fld(layer, 'Length'), km = Number(lf ? a[lf] : 0) || 0;
   if (k !== 'intercitylines' && k !== 'natlines' && k !== 'iuNatLines') return km;
   const tf = fld(layer, 'TrackNumber'), ttf = fld(layer, 'TotalTrackNumber');
