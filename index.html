@@ -762,6 +762,7 @@ const STRINGS = {
     'stats-f-speed': '设计速度',
     'stats-shared': '国铁共线',
     'stats-note-nat-scope': '本图及统计中的国家铁路仅包括开行市郊列车或和谐号、复兴号动车组的线路。',
+    'stats-note-open-bysys': '建设中线路开通季度为预测，实际开通日期以官方为准。',
     'stats-tab-open': '开通计划', 'stats-open-bysys': '按系统开通', 'stats-open-back': '返回表格', 'stats-open-none': '无', 'stats-open-done': '已开通', 'stats-open-todo': '未开通', 'stats-open-tbd': '季度未定',
     'stats-note-open': '按计划开通季度汇总预计于今明两年开通的线路里程；是否已开通按线路状态区分（运营中为已开通，开通日期尚未到的计为未开通）。不计车站。',
     'stats-note-open-other': n => `另有 ${n} 条线路的开通季度写法无法识别，未计入。`,
@@ -832,6 +833,7 @@ const STRINGS = {
     'stats-f-speed': 'Design speed',
     'stats-shared': 'On national rail',
     'stats-note-nat-scope': 'National rail on this map and in these statistics covers only the regional rail, high-speed rail and higher-speed rail network: lines served by suburban trains or diesel or electric multiple units (DMU or EMU).',
+    'stats-note-open-bysys': 'Opening quarter for lines under construction are updated based on best information available. Actual opening date can differ.',
     'stats-tab-open': 'Openings', 'stats-open-bysys': 'Openings by system', 'stats-open-back': 'Back to table', 'stats-open-none': 'None', 'stats-open-done': 'Opened', 'stats-open-todo': 'Not yet open', 'stats-open-tbd': 'Quarter TBD',
     'stats-note-open': 'Km of lines expected to open this year and next, by planned opening quarter; opened or not comes from each line\'s status (operating = opened, unless its opening date is still ahead). Stations are not counted.',
     'stats-note-open-other': n => `${n} more line(s) have an opening season written in a form that can't be read, and are left out.`,
@@ -3345,7 +3347,7 @@ function renderOpenBySystem(data) {
   statsBody.innerHTML = statsFiltersHtml(data) + `
     <div class="stats-controls">${legend}<button class="stats-link" id="statsAltToggle">${T('stats-open-back')}</button></div>` +
     per.map(block).join('') +
-    `<div class="stats-note">${T('stats-note-open')}${other ? ' ' + T('stats-note-open-other')(other) : ''}</div>`;
+    `<div class="stats-note">${T('stats-note-open-bysys')}${other ? ' ' + T('stats-note-open-other')(other) : ''}</div>`;
   wireStatsFilters(data);
   document.getElementById('statsAltToggle').onclick = () => { statsOpenBySys = false; renderCityStats(data); };
 }
