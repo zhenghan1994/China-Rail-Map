@@ -1434,20 +1434,25 @@ function intercityLineSymbol(g, st, tn, ttn, cl) {
   return cimLine(layers, useLineColor ? colorOverride(fb, op) : null);
 }
 
-function natLineSymbol(g, st, tn, ttn, cl) {
+// National lines are drawn as three stacked layers, like symbol layer drawing in ArcGIS Pro
+// (top → bottom): white regional-service centrelines · coloured lines (high-speed above conventional) ·
+// white backing under dashed lines. part: 'cl' | 'main' | 'back'; null when that part has nothing to draw.
+function natLineSymbol(g, st, tn, ttn, cl, part = 'main') {
   const color = natColor(st);
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };   // single track of a double-track corridor → offset left
   const { weight, offset } = trackStyle(p, 2);
   const { clWeight, clOffset } = centerlineStyle(p);
   const dash = lineDash(g), op = lineOpacity(g);
-  const layers = [];
-  if (cl !== 'none' && clWeight > 0) {
-    layers.push(stroke({ color: '#ffffff', width: clWeight, opacity: op,
-                         dash: cl === 'dash' ? lineDash('建设中') : null, offset: offset + clOffset }));
+  if (part === 'cl') {
+    if (cl === 'none' || !(clWeight > 0)) return null;
+    return cimLine([stroke({ color: '#ffffff', width: clWeight, opacity: op,
+                             dash: cl === 'dash' ? lineDash('建设中') : null, offset: offset + clOffset })]);
   }
-  layers.push(stroke({ color, width: weight, opacity: op, dash, offset }));
-  if (dash && g !== '规划中') layers.push(stroke({ color: '#ffffff', width: weight, opacity: 0.9, offset, butt: true }));
-  return cimLine(layers);
+  if (part === 'back') {
+    if (!dash || g === '规划中') return null;
+    return cimLine([stroke({ color: '#ffffff', width: weight, opacity: 0.9, offset, butt: true })]);
+  }
+  return cimLine([stroke({ color, width: weight, opacity: op, dash, offset })]);
 }
 
 // ═════════════════════════════════════════════════════════
@@ -1621,8 +1626,21 @@ const L = {
 
 const KEY_OF = new globalThis.Map(Object.entries(L).map(([k, l]) => [l, k]));
 
+// National-line drawing layers that stack with L.natlines (symbol layer drawing order, as in ArcGIS Pro).
+// Same source; no popups or hit-testing (clicks go to L.natlines); visibility follows L.natlines.
+function natAux(title, definitionExpression) {
+  return new FeatureLayer({ url: `${BASE}/4`, outFields: ['*'], popupEnabled: false, labelsVisible: false,
+                            visible: false, minScale: 0, maxScale: 0, title, definitionExpression });
+}
+// Each only fetches the features it can draw: dashed (not operating, or opening date still ahead) / with regional service
+const NAT_BACK = natAux('natlines-back', "Status <> '运营中' OR OpenDate > CURRENT_DATE");   // white backing under dashed lines (bottom)
+const NAT_CL   = natAux('natlines-cl',   'Regional_StartDate IS NOT NULL');                  // white regional-service centrelines (top)
+const NAT_AUX  = [NAT_BACK, NAT_CL];
+// Within the coloured layer, high-speed (blue) draws above conventional (red): ascending → 0 on top
+L.natlines.orderBy = [{ valueExpression: "IIf($feature.ServiceType == 'Regional Passenger Rail', 0, 1)", order: 'ascending' }];
+
 // Same stacking as the Leaflet canvas after the first pan/zoom
-map.addMany([L.natlines, L.lines, L.intercitylines, L.natstations, L.intercitystations, L.stations]);
+map.addMany([NAT_BACK, L.natlines, NAT_CL, L.lines, L.intercitylines, L.natstations, L.intercitystations, L.stations]);
 
 const view = new MapView({
   container: 'map',
@@ -1658,6 +1676,7 @@ const currentZoom = () => Math.round(view.zoom);
 
 function applyVisibility() {
   for (const k in L) L[k].visible = ready[k] && layerOn(k);
+  NAT_AUX.forEach(l => { l.visible = L.natlines.visible; });
 }
 
 // ═════════════════════════════════════════════════════════
@@ -1711,17 +1730,23 @@ if (!Includes(VS, g)) { return null; }
 var cat = natCat();
 if (!Includes(VCAT, cat)) { return null; }
 return g + '|' + sv($feature.ServiceType) + '|' + cat + '|' + sv($feature.TrackNumber) + '|' + ${natHasTTN ? 'sv($feature.TotalTrackNumber)' : "''"} + '|' + clCode();`;
-  const seen = new Set(), infos = [];
+  const seen = new Set(), infos = { main: [], back: [], cl: [] };
   for (const c of meta.natCombos) {
     const cat = natSvcCategory(c), cl = natClCode(c);
     for (const g of GROUPS) {
       const key = `${g}|${sv(c.ServiceType)}|${cat}|${sv(c.TrackNumber)}|${sv(c.TotalTrackNumber)}|${cl}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      infos.push({ value: key, symbol: natLineSymbol(g, c.ServiceType, c.TrackNumber, c.TotalTrackNumber, cl) });
+      for (const part of ['main', 'back', 'cl']) {
+        const symbol = natLineSymbol(g, c.ServiceType, c.TrackNumber, c.TotalTrackNumber, cl, part);
+        if (symbol) infos[part].push({ value: key, symbol });
+      }
     }
   }
-  L.natlines.renderer = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos };
+  // Same expression on all three layers; a value with no symbol on a layer simply isn't drawn there
+  L.natlines.renderer = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos.main };
+  NAT_BACK.renderer   = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos.back };
+  NAT_CL.renderer     = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos.cl };
 }
 
 function renderCityStations() {
