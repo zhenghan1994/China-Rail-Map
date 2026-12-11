@@ -1440,7 +1440,8 @@ function intercityLineSymbol(g, st, tn, ttn, cl) {
 
 // National lines are drawn as two stacked layers, like symbol layer drawing in ArcGIS Pro
 // (top → bottom): white regional-service centrelines · coloured lines (high-speed above conventional).
-// Dashed lines are the coloured dashes alone (no white backing). part: 'cl' | 'main'; null when nothing to draw.
+// Dashed lines: an opaque white stroke right behind the coloured dashes, in the same symbol, fills the gaps
+// (planned lines keep clear gaps, as on metro lines). part: 'cl' | 'main'; null when nothing to draw.
 function natLineSymbol(g, st, tn, ttn, cl, part = 'main') {
   const color = natColor(st);
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };   // single track of a double-track corridor → offset left
@@ -1452,7 +1453,9 @@ function natLineSymbol(g, st, tn, ttn, cl, part = 'main') {
     return cimLine([stroke({ color: '#ffffff', width: clWeight, opacity: op,
                              dash: cl === 'dash' ? lineDash('建设中') : null, offset: offset + clOffset })]);
   }
-  return cimLine([stroke({ color, width: weight, opacity: op, dash, offset })]);
+  const layers = [stroke({ color, width: weight, opacity: op, dash, offset })];
+  if (dash && g !== '规划中') layers.push(stroke({ color: '#ffffff', width: weight, butt: true, offset }));
+  return cimLine(layers);
 }
 
 // ═════════════════════════════════════════════════════════
