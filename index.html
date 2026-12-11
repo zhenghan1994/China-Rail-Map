@@ -1438,9 +1438,9 @@ function intercityLineSymbol(g, st, tn, ttn, cl) {
   return cimLine(layers, useLineColor ? colorOverride(fb, op) : null);
 }
 
-// National lines are drawn as three stacked layers, like symbol layer drawing in ArcGIS Pro
-// (top → bottom): white regional-service centrelines · coloured lines (high-speed above conventional) ·
-// white backing under dashed lines. part: 'cl' | 'main' | 'back'; null when that part has nothing to draw.
+// National lines are drawn as two stacked layers, like symbol layer drawing in ArcGIS Pro
+// (top → bottom): white regional-service centrelines · coloured lines (high-speed above conventional).
+// Dashed lines are the coloured dashes alone (no white backing). part: 'cl' | 'main'; null when nothing to draw.
 function natLineSymbol(g, st, tn, ttn, cl, part = 'main') {
   const color = natColor(st);
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };   // single track of a double-track corridor → offset left
@@ -1451,10 +1451,6 @@ function natLineSymbol(g, st, tn, ttn, cl, part = 'main') {
     if (cl === 'none' || !(clWeight > 0)) return null;
     return cimLine([stroke({ color: '#ffffff', width: clWeight, opacity: op,
                              dash: cl === 'dash' ? lineDash('建设中') : null, offset: offset + clOffset })]);
-  }
-  if (part === 'back') {
-    if (!dash || g === '规划中') return null;
-    return cimLine([stroke({ color: '#ffffff', width: weight, opacity: 0.9, offset, butt: true })]);
   }
   return cimLine([stroke({ color, width: weight, opacity: op, dash, offset })]);
 }
@@ -1636,15 +1632,14 @@ function natAux(title, definitionExpression) {
   return new FeatureLayer({ url: `${BASE}/4`, outFields: ['*'], popupEnabled: false, labelsVisible: false,
                             visible: false, minScale: 0, maxScale: 0, title, definitionExpression });
 }
-// Each only fetches the features it can draw: dashed (not operating, or opening date still ahead) / with regional service
-const NAT_BACK = natAux('natlines-back', "Status <> '运营中' OR OpenDate > CURRENT_DATE");   // white backing under dashed lines (bottom)
-const NAT_CL   = natAux('natlines-cl',   'Regional_StartDate IS NOT NULL');                  // white regional-service centrelines (top)
-const NAT_AUX  = [NAT_BACK, NAT_CL];
+// Only fetches the features it can draw (those with regional service)
+const NAT_CL   = natAux('natlines-cl', 'Regional_StartDate IS NOT NULL');   // white regional-service centrelines (top)
+const NAT_AUX  = [NAT_CL];
 // Within the coloured layer, high-speed (blue) draws above conventional (red): ascending → 0 on top
 L.natlines.orderBy = [{ valueExpression: "IIf($feature.ServiceType == 'Regional Passenger Rail', 0, 1)", order: 'ascending' }];
 
 // Same stacking as the Leaflet canvas after the first pan/zoom
-map.addMany([NAT_BACK, L.natlines, NAT_CL, L.lines, L.intercitylines, L.natstations, L.intercitystations, L.stations]);
+map.addMany([L.natlines, NAT_CL, L.lines, L.intercitylines, L.natstations, L.intercitystations, L.stations]);
 
 const view = new MapView({
   container: 'map',
@@ -1734,22 +1729,21 @@ if (!Includes(VS, g)) { return null; }
 var cat = natCat();
 if (!Includes(VCAT, cat)) { return null; }
 return g + '|' + sv($feature.ServiceType) + '|' + cat + '|' + sv($feature.TrackNumber) + '|' + ${natHasTTN ? 'sv($feature.TotalTrackNumber)' : "''"} + '|' + clCode();`;
-  const seen = new Set(), infos = { main: [], back: [], cl: [] };
+  const seen = new Set(), infos = { main: [], cl: [] };
   for (const c of meta.natCombos) {
     const cat = natSvcCategory(c), cl = natClCode(c);
     for (const g of GROUPS) {
       const key = `${g}|${sv(c.ServiceType)}|${cat}|${sv(c.TrackNumber)}|${sv(c.TotalTrackNumber)}|${cl}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      for (const part of ['main', 'back', 'cl']) {
+      for (const part of ['main', 'cl']) {
         const symbol = natLineSymbol(g, c.ServiceType, c.TrackNumber, c.TotalTrackNumber, cl, part);
         if (symbol) infos[part].push({ value: key, symbol });
       }
     }
   }
-  // Same expression on all three layers; a value with no symbol on a layer simply isn't drawn there
+  // Same expression on both layers; a value with no symbol on a layer simply isn't drawn there
   L.natlines.renderer = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos.main };
-  NAT_BACK.renderer   = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos.back };
   NAT_CL.renderer     = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos.cl };
 }
 
