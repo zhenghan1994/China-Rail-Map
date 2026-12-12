@@ -269,6 +269,15 @@ header {
   box-shadow: 0 8px 32px rgba(0,0,0,0.6);
 }
 .time-slider-wrap .esri-time-slider { background: var(--panel2); color: var(--text); }
+.ts-beta {
+  background: var(--panel2); color: var(--muted2); font-size: 11px; line-height: 1.4;
+  padding: 6px 10px 6px 150px; border-bottom: 1px solid var(--border2);
+}
+@media (max-width: 600px) { .ts-beta { padding-left: 10px; padding-top: 34px; } }
+.beta-tag {
+  font-size: 9px; font-weight: 600; letter-spacing: 0.04em; vertical-align: 1px;
+  padding: 0 4px; border-radius: 3px; border: 1px solid var(--accent); color: var(--accent);
+}
 .ts-unit {
   position: absolute; top: 8px; left: 10px; z-index: 1;
   display: flex; border: 1px solid var(--border2); border-radius: 5px; overflow: hidden;
@@ -602,7 +611,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
         </div>
         <div class="status-row" onclick="toggleUrbanOnly()">
           <div class="layer-swatch" style="background:linear-gradient(90deg,#E6E600,#0070FF,#FFAA00);border-radius:2px"></div>
-          <span class="status-label" data-i18n="urbanonly">隐藏国铁线路</span>
+          <span class="status-label"><span data-i18n="urbanonly">动态演示</span> <span class="beta-tag">Beta</span></span>
           <div class="tog" id="tog-urbanonly"></div>
         </div>
       </div>
@@ -751,7 +760,8 @@ const STRINGS = {
     'chip-pl': (n) => `${n} 规划`,
     'toggle-sidebar': '切换侧栏',
     linecolor: '线路配色',
-    urbanonly: '隐藏国铁线路',
+    urbanonly: '动态演示',
+    'ts-beta': 'Beta：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。',
     reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
@@ -780,7 +790,7 @@ const STRINGS = {
     'stats-note-speed-stns': '车站没有设计速度，按设计速度筛选时不显示车站数。',
     'stats-note-shared': '“国铁共线”为开行市域列车的国家铁路线路与车站，按所属系统计入；其线路里程同时计入“国家铁路”。计划开行市域列车的线路计为在建。',
     'stats-set-national': '国家铁路', 'stats-short-national': '国家铁路', 'stats-tab-prov': '按省份', 'stats-prov': '省份',
-    'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '已开启“隐藏国铁线路”，关闭后可查看国家铁路统计。',
+    'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '“动态演示”开启时不显示国家铁路统计，关闭后可查看。',
     'stats-note-prov-all': '统计包含全部“国家铁路”，按所在省份汇总，状态与类型以上方筛选为准。合计中的线路与车站按名称去重。',
     'stats-table': '表格', 'stats-chart': '图表', 'stats-year': '年份', 'stats-km': '运营里程 (km)',
     'stats-note-city': (tab) => `统计仅包含当前地图视图内的“${tab}”，视图边界相交的线路按全长计入，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
@@ -824,7 +834,8 @@ const STRINGS = {
     'chip-pl': (n) => `${n} Planned`,
     'toggle-sidebar': 'Toggle Sidebar',
     linecolor: 'Line colors',
-    urbanonly: 'Exclude National Rail',
+    urbanonly: 'Time Series',
+    'ts-beta': 'Beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.',
     reset: 'Reset filters',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
@@ -853,7 +864,7 @@ const STRINGS = {
     'stats-note-speed-stns': 'Stations have no design speed, so station counts are not shown while the design-speed filter is narrowed.',
     'stats-note-shared': '“On national rail” covers national lines and stations with regional service, counted under their system; their line km also count under National Rail. Lines where regional service is planned count as under construction.',
     'stats-set-national': 'National Rail', 'stats-short-national': 'National Rail', 'stats-tab-prov': 'By province', 'stats-prov': 'Province',
-    'stats-allprov': 'All provinces in view', 'stats-nat-excluded': 'Exclude National Rail is on. Turn it off to see national rail statistics.',
+    'stats-allprov': 'All provinces in view', 'stats-nat-excluded': 'National rail statistics are not shown while Time Series is on. Turn it off to see them.',
     'stats-note-prov-all': 'All of “National Rail” is counted, grouped by province; status and mode come from the filters above. In the total, lines and stations are counted once each by name.',
     'stats-table': 'Table', 'stats-chart': 'Chart', 'stats-year': 'Year', 'stats-km': 'Operating km',
     'stats-note-city': (tab) => `Only “${tab}” within the current map view is counted; lines crossing the view edge count in full. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
@@ -2369,6 +2380,11 @@ async function ensureTimeSlider() {
     if (b) setTimeUnit(b.dataset.unit);
   });
   timeSliderEl.appendChild(unitBar);
+  const beta = document.createElement('div');            // beta notice, shown with the slider
+  beta.className = 'ts-beta';
+  beta.setAttribute('data-i18n', 'ts-beta');
+  beta.textContent = T('ts-beta');
+  timeSliderEl.appendChild(beta);
   const inner = document.createElement('div');
   timeSliderEl.appendChild(inner);
   view.ui.add(timeSliderEl, 'manual');
