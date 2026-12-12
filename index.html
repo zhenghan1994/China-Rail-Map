@@ -421,6 +421,8 @@ header {
   padding: 6px 12px; border-radius: 4px; cursor: pointer;
 }
 .stats-btn:hover, .stats-btn.active { border-color: var(--accent); color: var(--accent); }
+.clear-hl-btn { border-color: var(--accent); color: var(--accent); }
+.clear-hl-btn[hidden] { display: none; }
 .stats-panel {
   --s1: #338ced; --s2: #e76624;                    /* chart series: urban, regional (validated on #161b26) */
   --s1l: #8ec0f5; --s2l: #f3aa80;                  /* lighter shades: under construction, stacked on top */
@@ -759,7 +761,7 @@ const STRINGS = {
     'stats-note-growth-all': '统计数据随筛选设定变化，各年里程数据基于各年底运营里程。',
     'stats-f-status': '状态', 'stats-f-mode': '类型', 'stats-f-reset': '重置筛选',
     'stats-km-运营中': '运营 (km)', 'stats-km-建设中': '在建 (km)', 'stats-km-规划中': '规划 (km)', 'stats-km-已停工': '停工 (km)', 'stats-km-其他': '其他 (km)',
-    'stats-btn': '统计', 'stats-title': '统计', 'stats-tab-city': '按系统', 'stats-tab-growth': '增长趋势',
+    'clear-hl': '清除高亮', 'stats-btn': '统计', 'stats-title': '统计', 'stats-tab-city': '按系统', 'stats-tab-growth': '增长趋势',
     'stats-view': '当前视图', 'stats-at': '日期',
     'stats-city': '系统', 'stats-opkm': '运营 (km)', 'stats-lines': '线路', 'stats-stations': '车站', 'stats-uckm': '在建 (km)',
     'stats-total': '合计', 'stats-unknown': '(未注明)', 'stats-busy': '计算中…', 'stats-empty': '没有符合筛选条件的线路。',
@@ -832,7 +834,7 @@ const STRINGS = {
     'stats-note-growth-all': 'Km of lines in operation at each year-end. Follows the layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
     'stats-f-status': 'Status', 'stats-f-mode': 'Mode', 'stats-f-reset': 'Reset filters',
     'stats-km-运营中': 'Operating\nkm', 'stats-km-建设中': 'Under const.\nkm', 'stats-km-规划中': 'Planned\nkm', 'stats-km-已停工': 'Abandoned\nkm', 'stats-km-其他': 'Other\nkm',
-    'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
+    'clear-hl': 'Clear highlight', 'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
     'stats-view': 'current view', 'stats-at': 'date',
     'stats-city': 'System', 'stats-opkm': 'Operating km', 'stats-lines': 'Lines', 'stats-stations': 'Stations', 'stats-uckm': 'Under const. km',
     'stats-total': 'Total', 'stats-unknown': '(not set)', 'stats-busy': 'Calculating…', 'stats-empty': 'No lines match the filters.',
@@ -1729,6 +1731,8 @@ function speedWhere(layer) {
 let effectGen = 0;
 async function applyMapEffects() {
   const gen = ++effectGen;
+  const hb = document.getElementById('clearHlBtn');
+  if (hb) hb.hidden = !statsProvSel.size && !mapSpeedOnly;
   const natWhere = [provWhere(L.natlines), speedWhere(L.natlines)].filter(Boolean).join(' AND ');
   const want = new globalThis.Map([
     [L.natlines, natWhere], [NAT_CL, natWhere],
@@ -2829,6 +2833,21 @@ statsBtn.setAttribute('data-i18n', 'stats-btn');
 statsBtn.textContent = T('stats-btn');
 statsBtn.onclick = () => (statsPanel.hidden ? openStats() : closeStats());
 view.ui.add(statsBtn, 'top-right');
+// Shown on the map only while a statistics selection is highlighted (province picks / narrowed design speed),
+// so it can be cleared with the statistics panel closed
+const clearHlBtn = document.createElement('button');
+clearHlBtn.className = 'stats-btn clear-hl-btn';
+clearHlBtn.id = 'clearHlBtn';
+clearHlBtn.setAttribute('data-i18n', 'clear-hl');
+clearHlBtn.textContent = T('clear-hl');
+clearHlBtn.hidden = true;
+clearHlBtn.onclick = clearHighlight;
+view.ui.add(clearHlBtn, 'top-right');
+function clearHighlight() {
+  statsProvSel.clear(); statsSpeedSel = null; mapSpeedOnly = false;
+  refreshNatMap();
+  if (!statsPanel.hidden) renderStats();
+}
 document.getElementById('statsClose').onclick = closeStats;
 statsPanel.querySelectorAll('.stats-views button').forEach(b => b.onclick = () => {
   statsTab = b.dataset.tab;
