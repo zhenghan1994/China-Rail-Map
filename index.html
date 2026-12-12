@@ -768,7 +768,7 @@ const STRINGS = {
     'stats-allcities': '视图内全部系统',
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
-    'stats-f-speed': '设计速度',
+    'stats-f-speed': '速度',
     'stats-note-sys-pick': '点击系统可缩放至其线路；点击 ▸ 查看线路。',
     'stats-note-prov-pick': '点击省份可在地图上突出显示，并只统计所选省份的合计与增长趋势（再次点击取消）；点击 ▸ 查看线路。',
     'stats-shared': '国铁共线',
@@ -841,7 +841,7 @@ const STRINGS = {
     'stats-allcities': 'All systems in view',
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
-    'stats-f-speed': 'Design speed',
+    'stats-f-speed': 'Speed',
     'stats-note-sys-pick': 'Click a system to zoom to its lines. Click ▸ to list its lines.',
     'stats-note-prov-pick': 'Click a province to highlight it on the map and count only the picked provinces in the total and the growth chart (click it again to clear). Click ▸ to list its lines.',
     'stats-shared': 'On national rail',
@@ -1716,35 +1716,43 @@ function provWhere(layer) {
   if (statsProvSel.has('')) parts.push(`(${f} IS NULL OR ${f} = '')`);
   return `(${parts.join(' OR ')})`;
 }
-function speedWhere(layer) {
-  const f = findField(layer, 'DesignSpeed');
-  if (!mapSpeedOnly || !statsSpeedSel || !f) return '';
-  const parts = [...statsSpeedSel].map(k => {
-    if (k === '') return `${f} IS NULL`;
-    const b = SPEED_BANDS.find(x => x.key === k);
-    if (b) return '(' + [Number.isFinite(b.min) ? `${f} >= ${b.min}` : '', Number.isFinite(b.max) ? `${f} <= ${b.max}` : '']
-      .filter(Boolean).join(' AND ') + ')';
-    return isFinite(Number(k)) ? `${f} = ${Number(k)}` : `${f} = ${sqlStr(k)}`;
-  });
-  return parts.length ? `(${parts.join(' OR ')})` : '1=0';
+// Speed highlight on the map: national lines whose speed (operating if open today, else design) is picked.
+// Worked out per feature, as in the statistics, then applied by ObjectID.
+let natSpeedRows = null;
+async function natSpeedOids() {
+  const layer = L.natlines;
+  if (!natSpeedRows) {
+    const f = ['Status', 'OpenDate', 'DesignSpeed', 'TopSpeed'].map(n => fld(layer, n)).filter(Boolean);
+    natSpeedRows = await queryAll(layer, { outFields: [layer.objectIdField, ...f] });
+  }
+  return natSpeedRows.filter(a => statsSpeedSel.has(speedOf(layer, a))).map(a => a[layer.objectIdField]);
 }
 let effectGen = 0;
 async function applyMapEffects() {
   const gen = ++effectGen;
   const hb = document.getElementById('clearHlBtn');
   if (hb) hb.hidden = !statsProvSel.size && !mapSpeedOnly;
-  const natWhere = [provWhere(L.natlines), speedWhere(L.natlines)].filter(Boolean).join(' AND ');
+  const filt = where => where ? { where } : null;
+  const natFilter = filt(provWhere(L.natlines)) || {};
+  if (mapSpeedOnly && statsSpeedSel && fld(L.natlines, 'DesignSpeed')) {
+    try {
+      const oids = await natSpeedOids();
+      if (gen !== effectGen) return;
+      natFilter.objectIds = oids.length ? oids : [-1];
+    } catch (e) { console.warn('speed highlight failed', e); }
+  }
+  const nat = Object.keys(natFilter).length ? natFilter : null;
   const want = new globalThis.Map([
-    [L.natlines, natWhere], [NAT_CL, natWhere],
-    [L.natstations, mapSpeedOnly ? '1=0' : provWhere(L.natstations)],
-    ...['lines', 'stations', 'intercitylines', 'intercitystations'].map(k => [L[k], mapSpeedOnly ? '1=0' : '']),
+    [L.natlines, nat], [NAT_CL, nat],
+    [L.natstations, filt(mapSpeedOnly ? '1=0' : provWhere(L.natstations))],
+    ...['lines', 'stations', 'intercitylines', 'intercitystations'].map(k => [L[k], filt(mapSpeedOnly ? '1=0' : '')]),
   ]);
-  for (const [layer, where] of want) {
+  for (const [layer, filter] of want) {
     if (!layer.loaded) continue;                       // applied again by applyVisibility once it loads
     try {
       const lv = await view.whenLayerView(layer);
       if (gen !== effectGen) return;
-      lv.featureEffect = where ? { filter: { where }, excludedEffect: MAP_DIM } : null;
+      lv.featureEffect = filter ? { filter, excludedEffect: MAP_DIM } : null;
     } catch (e) { console.warn('map highlight failed', layer.title, e); }
   }
 }
@@ -2912,16 +2920,18 @@ function statsGroupOf(k, a) {
 const modeOf = a => a.__shared ? SHARED_MODE : (a.ServiceType || a.Service || '');
 const modeDefault = m => !SVC_DEFAULT_OFF.has(m);
 const modeOn = a => statsModeSel ? statsModeSel.has(modeOf(a)) : modeDefault(modeOf(a));
-// Design speed (National Rail tab only), one chip per value present in the data. Applies to features
-// on layers that have a DesignSpeed field; layers without one are not filtered by it.
-// Design-speed groups that share one chip (inclusive); any other value gets its own chip
+// Speed (National Rail tab only), one chip per value present in the data: operating speed (TopSpeed) for
+// lines open today, design speed for the rest. Applies to features on layers that have a DesignSpeed field;
+// layers without one are not filtered by it.
+// Speed groups that share one chip (inclusive); any other value gets its own chip
 const SPEED_BANDS = [
   { key: '300+',    min: 301, max: Infinity, label: '>300 km/h' },
   { key: '250-300', min: 250, max: 300,      label: '250-300 km/h' },
   { key: '160-',    min: -Infinity, max: 160, label: '≤160 km/h' },
 ];
 function speedOf(layer, a) {
-  const f = fld(layer, 'DesignSpeed'), v = f ? a[f] : null;
+  const tf = fld(layer, 'TopSpeed');
+  const f = (tf && effectiveStatus(a) === '运营中') ? tf : fld(layer, 'DesignSpeed'), v = f ? a[f] : null;
   if (v == null || v === '') return '';
   const n = Number(v), band = SPEED_BANDS.find(b => n >= b.min && n <= b.max);
   return band ? band.key : String(v);
@@ -2946,7 +2956,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'SegmentName', 'OpenSeason', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'TopSpeed', 'SegmentName', 'OpenSeason', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
       // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
