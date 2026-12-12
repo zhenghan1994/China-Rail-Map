@@ -767,6 +767,7 @@ const STRINGS = {
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '设计速度',
+    'stats-note-sys-pick': '点击系统可缩放至其线路；点击 ▸ 查看线路。',
     'stats-note-prov-pick': '点击省份可在地图上突出显示，并只统计所选省份的合计与增长趋势（可多选，再次点击取消）；点击 ▸ 查看线路。',
     'stats-shared': '国铁共线',
     'stats-note-nat-scope': '本图及统计中的国家铁路仅包括开行市郊列车或和谐号、复兴号动车组的线路。',
@@ -839,6 +840,7 @@ const STRINGS = {
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Design speed',
+    'stats-note-sys-pick': 'Click a system to zoom to its lines. Click ▸ to list its lines.',
     'stats-note-prov-pick': 'Click a province to highlight it on the map and count only the picked provinces in the total and the growth chart (pick several; click again to unpick). Click ▸ to list its lines.',
     'stats-shared': 'On national rail',
     'stats-note-nat-scope': 'National rail on this map and in these statistics covers only the regional rail, high-speed rail and higher-speed rail network: lines served by suburban trains or diesel or electric multiple units (DMU or EMU).',
@@ -3125,6 +3127,24 @@ async function zoomToProvPicks() {
     await view.goTo(ext.expand(1.15), { duration: 600 });
   } catch (e) { if (e?.name !== 'AbortError') console.warn('zoom to provinces failed', e); }
 }
+// Metro / Regional: zoom to every line of a system (SystemLocation) on this tab's line layers,
+// 国铁共线 segments included on the Regional tab (only those with regional service, as in the statistics)
+let sysZoomGen = 0;
+async function zoomToSystem(sys) {
+  const gen = ++sysZoomGen;
+  try {
+    const exts = (await Promise.all(STATS_LINES.filter(statsLayerOn).map(k => {
+      const layer = SL(k), f = cityField(layer);
+      if (!layer.loaded || !f) return null;
+      const parts = [sys === '' ? `(${f} IS NULL OR ${f} = '')` : `${f} = ${sqlStr(sys)}`];
+      const of = SHARED[k] && fld(layer, SHARED[k].of);
+      if (SHARED[k]) { if (!of) return null; parts.push(`${of} IS NOT NULL`); }
+      return layer.queryExtent({ where: parts.join(' AND ') }).then(r => r.count ? r.extent : null);
+    }))).filter(Boolean);
+    if (gen !== sysZoomGen || !exts.length) return;
+    await view.goTo(exts.reduce((a, b) => a.clone().union(b)).expand(1.15), { duration: 600 });
+  } catch (e) { if (e?.name !== 'AbortError') console.warn('zoom to system failed', e); }
+}
 // Expanded line list: clicking a line zooms the map to it — the part in that row's system (or province, National Rail)
 async function zoomToStatsLine(k, name, group) {
   const layer = SL(k), gf = byProv() ? fld(layer, 'State') : cityField(layer);
@@ -3217,7 +3237,7 @@ function renderCityStats(data) {
           (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => `<button class="stats-line-link" data-k="${esc(x.k)}" data-n="${esc(x.n)}" data-g="${esc(rkey(r))}">${esc(x.n)}</button>`).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
-    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}${byProv() ? '<br>' + T('stats-note-prov-pick') : ''}</div>`;
+    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}<br>${T(byProv() ? 'stats-note-prov-pick' : 'stats-note-sys-pick')}</div>`;
   const alt = document.getElementById('statsAltToggle');
   if (alt) alt.onclick = () => { statsOpenBySys = true; renderCityStats(data); };
   statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
@@ -3227,13 +3247,17 @@ function renderCityStats(data) {
     renderCityStats(data);
   });
   statsBody.querySelectorAll('.stats-line-link').forEach(b => b.onclick = () => zoomToStatsLine(b.dataset.k, b.dataset.n, b.dataset.g));
-  // ▸ opens the line list. National Rail: clicking anywhere else on the row picks / unpicks the province
+  // ▸ opens the line list. Clicking anywhere else on the row: National Rail picks / unpicks the province;
+  // Metro / Regional zoom the map to the system's lines
   statsBody.querySelectorAll('tr.city-row').forEach(tr => tr.onclick = e => {
     if (byProv() && !e.target.closest('.stats-exp')) {
       const p = tr.dataset.prov;
       statsProvSel.has(p) ? statsProvSel.delete(p) : statsProvSel.add(p);
       refreshNatMap();
       zoomToProvPicks();
+    } else if (!e.target.closest('.stats-exp')) {
+      zoomToSystem(tr.dataset.prov);
+      return;
     } else {
       const c = tr.dataset.city;
       statsExpanded.has(c) ? statsExpanded.delete(c) : statsExpanded.add(c);
