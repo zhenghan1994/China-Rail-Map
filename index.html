@@ -269,12 +269,20 @@ header {
   box-shadow: 0 8px 32px rgba(0,0,0,0.6);
 }
 .time-slider-wrap .esri-time-slider { background: var(--panel2); color: var(--text); }
-.ts-beta {
-  background: var(--panel2); color: var(--muted2); font-size: 11px; line-height: 1.4;
-  padding: 6px 10px 6px 150px; border-bottom: 1px solid var(--border2);
+.beta-dlg {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.45);
 }
-@media (max-width: 600px) { .ts-beta { padding-left: 10px; padding-top: 34px; } }
-.beta-tag {
+.beta-dlg-box {
+  width: min(360px, calc(100% - 40px)); background: var(--panel2); color: var(--text);
+  border: 1px solid var(--border2); border-radius: 8px; padding: 16px 18px 14px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.6); font-size: 13px; line-height: 1.6;
+}
+.beta-dlg-box .beta-tag { margin-right: 6px; }
+.beta-dlg-ok {
+  display: block; margin: 14px 0 0 auto; padding: 5px 18px; border: none; border-radius: 4px;
+  background: var(--accent); color: #fff; font-size: 12px; cursor: pointer;
+}.beta-tag {
   font-size: 9px; font-weight: 600; letter-spacing: 0.04em; vertical-align: 1px;
   padding: 0 4px; border-radius: 3px; border: 1px solid var(--accent); color: var(--accent);
 }
@@ -761,7 +769,7 @@ const STRINGS = {
     'toggle-sidebar': '切换侧栏',
     linecolor: '线路配色',
     urbanonly: '动态演示',
-    'ts-beta': 'Beta：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。',
+    'ts-beta': '动态演示为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定',
     reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
@@ -835,7 +843,7 @@ const STRINGS = {
     'toggle-sidebar': 'Toggle Sidebar',
     linecolor: 'Line colors',
     urbanonly: 'Time Series',
-    'ts-beta': 'Beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.',
+    'ts-beta': 'Time Series is in beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.', 'ok': 'OK',
     reset: 'Reset filters',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
@@ -2380,11 +2388,6 @@ async function ensureTimeSlider() {
     if (b) setTimeUnit(b.dataset.unit);
   });
   timeSliderEl.appendChild(unitBar);
-  const beta = document.createElement('div');            // beta notice, shown with the slider
-  beta.className = 'ts-beta';
-  beta.setAttribute('data-i18n', 'ts-beta');
-  beta.textContent = T('ts-beta');
-  timeSliderEl.appendChild(beta);
   const inner = document.createElement('div');
   timeSliderEl.appendChild(inner);
   view.ui.add(timeSliderEl, 'manual');
@@ -2439,8 +2442,24 @@ async function setTimeMode(on) {
   refreshLabels();
 }
 
+// Beta notice for Time Series: a dialog each time the mode is switched on; OK (or a click outside / Esc) closes it
+function showBetaNotice() {
+  if (document.querySelector('.beta-dlg')) return;
+  const dlg = document.createElement('div');
+  dlg.className = 'beta-dlg';
+  dlg.setAttribute('role', 'dialog');
+  dlg.innerHTML = `<div class="beta-dlg-box"><span class="beta-tag">Beta</span>${esc(T('ts-beta'))}
+    <button class="beta-dlg-ok">${esc(T('ok'))}</button></div>`;
+  const close = () => { dlg.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape' || e.key === 'Enter') close(); };
+  dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('.beta-dlg-ok')) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(dlg);
+  dlg.querySelector('.beta-dlg-ok').focus();
+}
 function toggleUrbanOnly() {
   urbanOnly = !urbanOnly;
+  if (urbanOnly) showBetaNotice();
   L.lines.minScale          = urbanOnly ? 0 : minScaleFor(8);   // whole-country view while in urban-only mode
   L.intercitylines.minScale = urbanOnly ? 0 : minScaleFor(7);
   document.getElementById('tog-urbanonly').classList.toggle('on', urbanOnly);
