@@ -2726,6 +2726,7 @@ async function zoomToExtents(parts) {   // parts: [layer, where][]
 }
 function zoomToPlace(r) {
   const eq = (f, v) => `${f} = ${sqlStr(v)}`;
+  if (r.kind === 'sys') document.getElementById('timeBtn').hidden = false;   // offer 时间轴, as a stats system click does
   if (r.kind === 'sys') return zoomToExtents([L.lines, L.intercitylines].map(l => [l, findField(l, 'SystemLocation')])
     .filter(([, f]) => f).map(([l, f]) => [l, eq(f, r.name)]));
   if (r.kind === 'prov') return zoomToExtents([L.natlines, L.natstations].map(l => [l, findField(l, 'State')])
