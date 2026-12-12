@@ -502,6 +502,8 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-table tr.city-row:hover td { background: rgba(79,142,247,0.06); }
 .stats-table tr.city-detail td { text-align: left; white-space: normal; font-family: 'PingFang SC', 'Noto Sans SC', sans-serif;
   font-size: 11px; color: var(--muted2); line-height: 1.7; padding: 4px 6px 8px 18px; }
+.stats-line-link { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.stats-line-link:hover { color: var(--accent); text-decoration: underline; }
 .stats-lyr { font-size: 9px; color: var(--muted); margin-left: 6px; border: 1px solid var(--border2); border-radius: 3px; padding: 0 4px; }
 .stats-link { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 11px; padding: 0; font-family: inherit; }
 
@@ -3110,6 +3112,17 @@ function statsKm(layer, k, a) {
   return km * m;
 }
 
+// Expanded line list: clicking a line zooms the map to it — the part in that row's system (or province, National Rail)
+async function zoomToStatsLine(k, name, group) {
+  const layer = SL(k), gf = byProv() ? fld(layer, 'State') : cityField(layer);
+  const parts = [`Name = ${sqlStr(name)}`];
+  if (gf) parts.push(group === '' ? `(${gf} IS NULL OR ${gf} = '')` : `${gf} = ${sqlStr(group)}`);
+  try {
+    const { extent } = await layer.queryExtent({ where: parts.join(' AND ') });
+    if (extent) await view.goTo(extent.expand(1.3), { duration: 600 });
+  } catch (e) { if (e?.name !== 'AbortError') console.warn('zoom to line failed', e); }
+}
+
 // Per system (SystemLocation), with a per-city (City) breakdown
 function cityAggregates(data) {
   const rows = new globalThis.Map();
@@ -3188,7 +3201,7 @@ function renderCityStats(data) {
         <tr class="total"><td>${T('stats-total')} (${picking ? `${inTot.length}/${rows.length}` : rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${stn(tot.stns)}</td></tr>
         ${rows.map(r => `<tr class="city-row${rowCls(r)}" data-city="${esc(r.city)}" data-prov="${esc(rkey(r))}"><td><span class="stats-exp">${statsExpanded.has(r.city) ? '▾' : '▸'}</span> ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${stn(r.stns)}</td></tr>` +
           r.subs.map(x => `<tr class="sub-row"><td>└ ${esc(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${stn(x.stns)}</td></tr>`).join('') +
-          (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => esc(x.n)).join('<br>') || '—'}</td></tr>` : '')).join('')}
+          (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => `<button class="stats-line-link" data-k="${esc(x.k)}" data-n="${esc(x.n)}" data-g="${esc(rkey(r))}">${esc(x.n)}</button>`).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
     <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}${byProv() ? '<br>' + T('stats-note-prov-pick') : ''}</div>`;
@@ -3200,6 +3213,7 @@ function renderCityStats(data) {
     statsSort = { col: c, dir: c === statsSort.col ? -statsSort.dir : (c === 'city' ? 1 : -1) };
     renderCityStats(data);
   });
+  statsBody.querySelectorAll('.stats-line-link').forEach(b => b.onclick = () => zoomToStatsLine(b.dataset.k, b.dataset.n, b.dataset.g));
   // ▸ opens the line list. National Rail: clicking anywhere else on the row picks / unpicks the province
   statsBody.querySelectorAll('tr.city-row').forEach(tr => tr.onclick = e => {
     if (byProv() && !e.target.closest('.stats-exp')) {
