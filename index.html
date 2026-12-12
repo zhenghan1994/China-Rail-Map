@@ -492,6 +492,10 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 }
 .stats-chip.on { border-color: var(--accent); background: rgba(79,142,247,0.14); color: var(--text); }
 .stats-table tr.city-row { cursor: pointer; }
+.stats-table tr.city-row .stats-exp { display: inline-block; padding: 0 3px; }
+.stats-table tr.city-row.dim td { opacity: 0.45; }
+.stats-table tr.city-row.picked td { background: rgba(79,142,247,0.14); }
+.stats-table tr.city-row.picked td:first-child { color: var(--accent); font-weight: 600; }
 .stats-table tr.sub-row td { color: var(--muted2); border-bottom-style: dashed; }
 .stats-table tr.sub-row td:first-child { padding-left: 18px; }
 .stats-table tr.city-row:hover td { background: rgba(79,142,247,0.06); }
@@ -760,6 +764,7 @@ const STRINGS = {
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '设计速度',
+    'stats-note-prov-pick': '点击省份可筛选地图、合计与增长趋势（可多选，再次点击取消）；点击 ▸ 查看线路。',
     'stats-shared': '国铁共线',
     'stats-note-nat-scope': '本图及统计中的国家铁路仅包括开行市郊列车或和谐号、复兴号动车组的线路。',
     'stats-note-open-bysys': '建设中线路开通季度为预测，实际开通日期以官方为准。',
@@ -831,6 +836,7 @@ const STRINGS = {
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Design speed',
+    'stats-note-prov-pick': 'Click a province to filter the map, the total and the growth chart (pick several; click again to unpick). Click ▸ to list its lines.',
     'stats-shared': 'On national rail',
     'stats-note-nat-scope': 'National rail on this map and in these statistics covers only the regional rail, high-speed rail and higher-speed rail network: lines served by suburban trains or diesel or electric multiple units (DMU or EMU).',
     'stats-note-open-bysys': 'Opening quarter for lines under construction are updated based on best information available. Actual opening date can differ.',
@@ -1465,6 +1471,17 @@ const visStatus  = { '运营中': true, '建设中': true, '规划中': false, '
 const visService = {};
 const visNatService = {};
 NAT_SVC_DEFS.forEach(d => { visNatService[d.id] = true; });
+// National Rail stats table: provinces picked by clicking their rows (State as stored, '' = not set).
+// Empty = no selection = everything. Filters the national layers on the map, the table total and the growth chart.
+const statsProvSel = new Set();
+// 设计速度 narrowed in the statistics (any speed chip off): the map shows only the matching national lines;
+// stations (no design speed) and the metro / regional layers are hidden, labels included
+let mapSpeedOnly = false;
+const provKey = p => p.State == null ? '' : String(p.State).trim();
+const provPicked = p => !statsProvSel.size || statsProvSel.has(provKey(p));
+const provArcade = () => statsProvSel.size ? `
+var VP = ${JSON.stringify([...statsProvSel])};
+if (!Includes(VP, IIf(IsEmpty($feature.State), '', Trim($feature.State)))) { return null; }` : '';
 const visLayer   = { lines: true, stations: true, natlines: true, natstations: true, intercitylines: true, intercitystations: true };
 const URBAN_LAYERS = ['lines', 'stations', 'intercitylines', 'intercitystations'];
 let urbanOnly = false;
@@ -1677,7 +1694,7 @@ if (window.innerWidth <= 640) {
 const currentZoom = () => Math.round(view.zoom);
 
 function applyVisibility() {
-  for (const k in L) L[k].visible = ready[k] && layerOn(k);
+  for (const k in L) L[k].visible = ready[k] && layerOn(k) && (!mapSpeedOnly || k === 'natlines');
   NAT_AUX.forEach(l => { l.visible = L.natlines.visible; });
 }
 
@@ -1726,7 +1743,7 @@ function renderNatLines() {
   if (!meta.natCombos) return;
   const expr = `${ARC_BASE}${ARC_NAT}
 var VS = ${arr(visGroups())};
-var VCAT = ${arr(visNatCats())};
+var VCAT = ${arr(visNatCats())};${provArcade()}${speedArcade()}
 var g = eff();
 if (!Includes(VS, g)) { return null; }
 var cat = natCat();
@@ -1766,7 +1783,7 @@ return g;`;
 function renderNatStations() {
   const z = currentZoom();
   const expr = `${ARC_BASE}
-var VS = ${arr(visGroups())};
+var VS = ${arr(visGroups())};${provArcade()}
 var g = eff();
 if (!Includes(VS, g)) { return null; }
 var iu = $feature.Service == 'Interurban Rail';
@@ -1926,9 +1943,9 @@ async function refreshLabels() {
 
   const zoom = currentZoom();
   const want = {
-    natstations:       layerOn('natstations') && ready.natstations && zoom >= 10,
-    intercitystations: layerOn('intercitystations') && ready.intercitystations && zoom >= 12,
-    stations:          layerOn('stations') && ready.stations && zoom >= 14,
+    natstations:       !mapSpeedOnly && layerOn('natstations') && ready.natstations && zoom >= 10,
+    intercitystations: !mapSpeedOnly && layerOn('intercitystations') && ready.intercitystations && zoom >= 12,
+    stations:          !mapSpeedOnly && layerOn('stations') && ready.stations && zoom >= 14,
   };
   let nat = [], ic = [], city = [];
   try {
@@ -1946,7 +1963,7 @@ async function refreshLabels() {
 
   // Priority order as in Leaflet: national → intercity → city
   {
-    const visible = nat.filter(f => vis(f) && !(f.properties.Service === 'Interurban Rail' && zoom < 10));
+    const visible = nat.filter(f => vis(f) && provPicked(f.properties) && !(f.properties.Service === 'Interurban Rail' && zoom < 10));
     const inViewNat = visible.filter(f => f.properties.Service !== 'Interurban Rail');
     const inViewIU  = zoom >= 12 ? visible.filter(f => f.properties.Service === 'Interurban Rail') : [];
     const picked = new Set([
@@ -2205,7 +2222,7 @@ function resetFilters() {
   document.querySelectorAll('#natSvcGrid .svc-row').forEach(r => r.classList.add('active'));
   for (const k in visLayer) { visLayer[k] = true; document.getElementById('tog-' + k).classList.add('on'); }
   if (statsStatusSel) statsStatusSel = new Set(GROUPS.filter(g => visStatus[g]));
-  statsModeSel = null; statsSpeedSel = null; statsCity = ''; statsScopeAll = true;
+  statsModeSel = null; statsSpeedSel = null; statsCity = ''; statsScopeAll = true; statsProvSel.clear(); mapSpeedOnly = false;
   applyVisibility();
   renderAll();
   refreshLabels();
@@ -2747,7 +2764,7 @@ let STATS_LINES = [statsSet.lines], STATS_STNS = [statsSet.stations];
 function setStatsSet(id) {
   statsSet = STATS_SETS.find(x => x.id === id) || STATS_SETS[0];
   STATS_LINES = [statsSet.lines]; STATS_STNS = [statsSet.stations];
-  statsCity = ''; statsModeSel = null; statsSpeedSel = null; statsExpanded = new Set();
+  statsCity = ''; statsModeSel = null; statsExpanded = new Set();   // province picks and speed chips persist: they filter the map
   markStatsSets();
 }
 function markStatsSets() {
@@ -2787,7 +2804,7 @@ function currentStatsSig() {
   const e = view.extent;
   return JSON.stringify([scopeAll() ? 'all' : e && [e.xmin, e.ymin, e.xmax, e.ymax].map(v => Math.round(v)), visLayer,
     urbanOnly, timeT, lang, statsSet.id, statsTab, statsCity, statsSort, statsShowTable, ready,
-    statsStatusSel && [...statsStatusSel], statsModeSel && [...statsModeSel], statsSpeedSel && [...statsSpeedSel]]);
+    statsStatusSel && [...statsStatusSel], statsModeSel && [...statsModeSel], statsSpeedSel && [...statsSpeedSel], [...statsProvSel]]);
 }
 function checkStats() {
   if (statsPanel.hidden || !view.stationary) return;
@@ -2928,6 +2945,7 @@ function filteredFeats(data, except) {
       if (!statusOn(openMode() ? openGroup(a, layer) : statsGroupOf(k, a))) continue;
       if (except !== 'mode' && !modeOn(a)) continue;
       if (except !== 'speed' && !speedOn(layer, a)) continue;
+      if (byProv() && !provPicked(a)) continue;
       if (statsTab !== 'city' && statsCity && cityOf(layer, a) !== statsCity) continue;
       out.push({ k, layer, a });
     }
@@ -2973,7 +2991,32 @@ function resetStatsFilters() {
   for (const g in STATUS_DEFAULT) if (!!visStatus[g] !== STATUS_DEFAULT[g]) toggleStatus(g);
   statsStatusSel = new Set(STATS_GROUPS.filter(g => STATUS_DEFAULT[g]));
   statsModeSel = null; statsSpeedSel = null; statsCity = ''; statsScopeAll = true;
+  statsProvSel.clear(); mapSpeedOnly = false; refreshNatMap();
   renderStats();
+}
+// 设计速度 chips also filter national lines on the map (same groups as speedOf). Stations have no design speed.
+function speedArcade() {
+  if (!statsSpeedSel || !fld(L.natlines, 'DesignSpeed')) return '';
+  const lim = v => Number.isFinite(v) ? v : null;
+  const tests = SPEED_BANDS.map(b => {
+    const c = [lim(b.min) != null ? `ds >= ${b.min}` : '', lim(b.max) != null ? `ds <= ${b.max}` : ''].filter(Boolean).join(' && ') || 'true';
+    return `if (${c}) { sk = ${JSON.stringify(b.key)}; }`;
+  }).reverse().join('\n');   // first matching band wins, as in speedOf
+  return `
+var ds = $feature.DesignSpeed;
+var sk = '';
+if (!IsEmpty(ds)) {
+sk = Text(ds);
+${tests}
+}
+if (!Includes(${JSON.stringify([...statsSpeedSel])}, sk)) { return null; }`;
+}
+// Re-draw the national layers after the province selection or the design-speed chips change
+function refreshNatMap() {
+  applyVisibility();
+  renderNatLines();
+  if (ready.natstations) renderNatStations();
+  refreshLabels();
 }
 function wireStatsFilters(data) {
   const rb = document.getElementById('statsResetFilters');
@@ -2991,6 +3034,8 @@ function wireStatsFilters(data) {
     } else if (b.dataset.kind === 'speed') {
       if (!statsSpeedSel) statsSpeedSel = allValues(data, 'speed');
       statsSpeedSel.has(v) ? statsSpeedSel.delete(v) : statsSpeedSel.add(v);
+      mapSpeedOnly = speedNarrowed(data);
+      refreshNatMap();
     } else {
       if (!statsModeSel) statsModeSel = new Set([...allValues(data, 'mode')].filter(modeDefault));
       statsModeSel.has(v) ? statsModeSel.delete(v) : statsModeSel.add(v);
@@ -3098,11 +3143,16 @@ function renderCityStats(data) {
   if (!rows.length) { statsBody.innerHTML = filters + `<div class="stats-busy">${T('stats-empty')}</div>`; wireStatsFilters(data); return; }
   const { col, dir } = statsSort;
   rows.sort((a, b) => col === 'city' ? dir * a.city.localeCompare(b.city, 'zh') : dir * (a[col] - b[col]) || b.km - a.km);
-  const tot = rows.reduce((t, r) => { groups.forEach(g => t[g] = (t[g] || 0) + r[g]); t.lines += r.lines; t.stns += r.stns; return t; }, { lines: 0, stns: 0 });
+  // National Rail: rows picked by clicking (province selection); the total covers the picked rows only
+  const rkey = r => r.city === T('stats-unknown') ? '' : r.city;
+  const picking = byProv() && statsProvSel.size > 0;
+  const inTot = rows.filter(r => !picking || statsProvSel.has(rkey(r)));
+  const tot = inTot.reduce((t, r) => { groups.forEach(g => t[g] = (t[g] || 0) + r[g]); t.lines += r.lines; t.stns += r.stns; return t; }, { lines: 0, stns: 0 });
   if (byProv()) {   // a national line runs through several provinces: count each line / station once in the total
-    tot.lines = new Set(rows.flatMap(r => [...r.lineSet])).size;
-    tot.stns  = new Set(rows.flatMap(r => [...r.stnSet])).size;
+    tot.lines = new Set(inTot.flatMap(r => [...r.lineSet])).size;
+    tot.stns  = new Set(inTot.flatMap(r => [...r.stnSet])).size;
   }
+  const rowCls = r => !picking ? '' : statsProvSel.has(rkey(r)) ? ' picked' : ' dim';
   const cols = [['city', T(byProv() ? 'stats-prov' : 'stats-city')], ...groups.map(g => [g, T('stats-km-' + g)]), ['lines', T('stats-lines')], ['stns', T('stats-stations')]];
   const arrow = c => c === col ? (dir < 0 ? ' ↓' : ' ↑') : '';
   const altBtn = statsSet.id === 'metro' ? `<div class="stats-controls"><button class="stats-link" id="statsAltToggle">${T('stats-open-bysys')}</button></div>` : '';
@@ -3110,13 +3160,13 @@ function renderCityStats(data) {
     <table class="stats-table">
       <thead><tr>${cols.map(([c, label]) => `<th data-col="${esc(c)}" class="${c === col ? 'sorted' : ''}">${esc(label)}${arrow(c)}</th>`).join('')}</tr></thead>
       <tbody>
-        <tr class="total"><td>${T('stats-total')} (${rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${stn(tot.stns)}</td></tr>
-        ${rows.map(r => `<tr class="city-row" data-city="${esc(r.city)}"><td>${statsExpanded.has(r.city) ? '▾' : '▸'} ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${stn(r.stns)}</td></tr>` +
+        <tr class="total"><td>${T('stats-total')} (${picking ? `${inTot.length}/${rows.length}` : rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${stn(tot.stns)}</td></tr>
+        ${rows.map(r => `<tr class="city-row${rowCls(r)}" data-city="${esc(r.city)}" data-prov="${esc(rkey(r))}"><td><span class="stats-exp">${statsExpanded.has(r.city) ? '▾' : '▸'}</span> ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${stn(r.stns)}</td></tr>` +
           r.subs.map(x => `<tr class="sub-row"><td>└ ${esc(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${stn(x.stns)}</td></tr>`).join('') +
           (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => esc(x.n)).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
-    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}</div>`;
+    <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}${byProv() ? '<br>' + T('stats-note-prov-pick') : ''}</div>`;
   const alt = document.getElementById('statsAltToggle');
   if (alt) alt.onclick = () => { statsOpenBySys = true; renderCityStats(data); };
   statsBody.querySelectorAll('th[data-col]').forEach(th => th.onclick = () => {
@@ -3125,9 +3175,16 @@ function renderCityStats(data) {
     statsSort = { col: c, dir: c === statsSort.col ? -statsSort.dir : (c === 'city' ? 1 : -1) };
     renderCityStats(data);
   });
-  statsBody.querySelectorAll('tr.city-row').forEach(tr => tr.onclick = () => {
-    const c = tr.dataset.city;
-    statsExpanded.has(c) ? statsExpanded.delete(c) : statsExpanded.add(c);
+  // ▸ opens the line list. National Rail: clicking anywhere else on the row picks / unpicks the province
+  statsBody.querySelectorAll('tr.city-row').forEach(tr => tr.onclick = e => {
+    if (byProv() && !e.target.closest('.stats-exp')) {
+      const p = tr.dataset.prov;
+      statsProvSel.has(p) ? statsProvSel.delete(p) : statsProvSel.add(p);
+      refreshNatMap();
+    } else {
+      const c = tr.dataset.city;
+      statsExpanded.has(c) ? statsExpanded.delete(c) : statsExpanded.add(c);
+    }
     renderCityStats(data);
   });
   wireStatsFilters(data);
@@ -3154,7 +3211,7 @@ function growthSeries(data) {
             sf = sh ? null : fld(layer, 'ConstructionStartDate'), ncf = sh ? fld(layer, 'CloseDate') : null;
       if (!of) continue;
       feats.push(...(data[kk] || []).filter(a => {
-        if (!modeOn(a) || !speedOn(layer, a) || isHidden(a) || (statsCity && cityOf(layer, a) !== statsCity)) return false;
+        if (!modeOn(a) || !speedOn(layer, a) || (byProv() && !provPicked(a)) || isHidden(a) || (statsCity && cityOf(layer, a) !== statsCity)) return false;
         const sg = statusGroup(a.Status);
         if (sg === '其他') return timeT != null;           // 已停用 etc.: only while the time slider is on
         return sg === '运营中' || sg === '建设中' || statsStatusSel.has(sg);
