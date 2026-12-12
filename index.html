@@ -3000,7 +3000,9 @@ function speedOf(layer, a) {
   const n = Number(v), band = SPEED_BANDS.find(b => n >= b.min && n <= b.max);
   return band ? band.key : String(v);
 }
-const speedOn = (layer, a) => !byProv() || !statsSpeedSel || !fld(layer, 'DesignSpeed') || statsSpeedSel.has(speedOf(layer, a));
+// Speed applies to line layers only: stations carry no speed even where their layer has the field
+const hasSpeed = layer => layer.geometryType === 'polyline' && !!fld(layer, 'DesignSpeed');
+const speedOn = (layer, a) => !byProv() || !statsSpeedSel || !hasSpeed(layer) || statsSpeedSel.has(speedOf(layer, a));
 const statusOn = g => g != null && statsStatusSel.has(g);
 const modeLabel = m => m === SHARED_MODE ? T('stats-shared') : m ? (lang === 'zh' ? (SVC_DISPLAY[m] || STRINGS.zh.svc[m] || m) : (STRINGS.en.svc[m] || m)) : T('stats-unknown');
 const groupLabel = g => T({ '运营中': 'op', '建设中': 'uc', '规划中': 'pl', '已停工': 'ab' }[g]);
@@ -3115,7 +3117,7 @@ function allValues(data, kind) {
   for (const k of [...STATS_LINES, ...STATS_STNS]) {
     if (!statsLayerOn(k)) continue;
     const layer = SL(k);
-    if (kind === 'speed' && !fld(layer, 'DesignSpeed')) continue;
+    if (kind === 'speed' && !hasSpeed(layer)) continue;
     (data[k] || []).forEach(a => v.add(kind === 'mode' ? modeOf(a) : speedOf(layer, a)));
   }
   return v;
@@ -3135,8 +3137,8 @@ function statsFiltersHtml(data) {
 }
 function speedRowHtml(data, chip) {
   if (!byProv()) return '';
-  if (![...STATS_LINES, ...STATS_STNS].some(k => statsLayerOn(k) && fld(SL(k), 'DesignSpeed'))) return '';
-  const speeds = new Set(filteredFeats(data, 'speed').filter(x => fld(x.layer, 'DesignSpeed')).map(x => speedOf(x.layer, x.a)));
+  if (![...STATS_LINES, ...STATS_STNS].some(k => statsLayerOn(k) && hasSpeed(SL(k)))) return '';
+  const speeds = new Set(filteredFeats(data, 'speed').filter(x => hasSpeed(x.layer)).map(x => speedOf(x.layer, x.a)));
   const lo = v => { const b = SPEED_BANDS.find(x => x.key === v); return b ? b.min : Number(v); };
   const list = [...speeds].sort((a, b) => (a === '') - (b === '') || lo(b) - lo(a) || a.localeCompare(b));
   return `<div><span class="stats-flabel">${T('stats-f-speed')}</span>${list.map(v =>
