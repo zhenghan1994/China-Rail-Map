@@ -1716,13 +1716,13 @@ function provWhere(layer) {
   if (statsProvSel.has('')) parts.push(`(${f} IS NULL OR ${f} = '')`);
   return `(${parts.join(' OR ')})`;
 }
-// Speed highlight on the map: national lines whose speed (operating if open today, else design) is picked.
+// Speed highlight on the map: national lines whose speed (corridor speed if set, else design) is picked.
 // Worked out per feature, as in the statistics, then applied by ObjectID.
 let natSpeedRows = null;
 async function natSpeedOids() {
   const layer = L.natlines;
   if (!natSpeedRows) {
-    const f = ['Status', 'OpenDate', 'DesignSpeed', 'TopSpeed'].map(n => fld(layer, n)).filter(Boolean);
+    const f = ['CorridorSpeed', 'DesignSpeed'].map(n => fld(layer, n)).filter(Boolean);
     natSpeedRows = await queryAll(layer, { outFields: [layer.objectIdField, ...f] });
   }
   return natSpeedRows.filter(a => statsSpeedSel.has(speedOf(layer, a))).map(a => a[layer.objectIdField]);
@@ -2920,8 +2920,8 @@ function statsGroupOf(k, a) {
 const modeOf = a => a.__shared ? SHARED_MODE : (a.ServiceType || a.Service || '');
 const modeDefault = m => !SVC_DEFAULT_OFF.has(m);
 const modeOn = a => statsModeSel ? statsModeSel.has(modeOf(a)) : modeDefault(modeOf(a));
-// Speed (National Rail tab only), one chip per value present in the data: operating speed (TopSpeed) for
-// lines open today, design speed for the rest. Applies to features on layers that have a DesignSpeed field;
+// Speed (National Rail tab only), one chip per value present in the data: CorridorSpeed where it has a value,
+// DesignSpeed otherwise (HZ, 2026-12-12, "for now"). Applies to features on layers that have a DesignSpeed field;
 // layers without one are not filtered by it.
 // Speed groups that share one chip (inclusive); any other value gets its own chip
 const SPEED_BANDS = [
@@ -2930,8 +2930,8 @@ const SPEED_BANDS = [
   { key: '160-',    min: -Infinity, max: 160, label: '≤160 km/h' },
 ];
 function speedOf(layer, a) {
-  const tf = fld(layer, 'TopSpeed');
-  const f = (tf && effectiveStatus(a) === '运营中') ? tf : fld(layer, 'DesignSpeed'), v = f ? a[f] : null;
+  const cf = fld(layer, 'CorridorSpeed'), cv = cf ? a[cf] : null;
+  const v = (cv != null && cv !== '') ? cv : (fld(layer, 'DesignSpeed') ? a[fld(layer, 'DesignSpeed')] : null);
   if (v == null || v === '') return '';
   const n = Number(v), band = SPEED_BANDS.find(b => n >= b.min && n <= b.max);
   return band ? band.key : String(v);
@@ -2956,7 +2956,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'TopSpeed', 'SegmentName', 'OpenSeason', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'CorridorSpeed', 'TopSpeed', 'SegmentName', 'OpenSeason', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
       // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
