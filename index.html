@@ -438,6 +438,12 @@ header {
   padding: 6px 12px; border-radius: 4px; cursor: pointer;
 }
 .stats-btn:hover, .stats-btn.active { border-color: var(--accent); color: var(--accent); }
+.time-btn[hidden] { display: none; }
+.ts-close {
+  position: absolute; top: 4px; right: 6px; z-index: 1; width: 22px; height: 22px; padding: 0;
+  border: none; background: transparent; color: var(--muted2); font-size: 18px; line-height: 22px; cursor: pointer;
+}
+.ts-close:hover { color: var(--text); }
 .time-btn { white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
 .time-btn.active { background: var(--accent); color: #fff; }
 .time-btn.active .beta-tag { border-color: #fff; color: #fff; }
@@ -620,6 +626,11 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
           <span class="status-label" data-i18n="linecolor">线路配色</span>
           <div class="tog on" id="tog-linecolor"></div>
         </div>
+        <div class="status-row" onclick="toggleUrbanOnly()">
+          <div class="layer-swatch" style="background:linear-gradient(90deg,#E6E600,#0070FF,#FFAA00);border-radius:2px"></div>
+          <span class="status-label"><span data-i18n="urbanonly">动态演示</span> <span class="beta-tag">Beta</span></span>
+          <div class="tog" id="tog-urbanonly"></div>
+        </div>
       </div>
 
       <div class="sec">
@@ -767,7 +778,7 @@ const STRINGS = {
     'toggle-sidebar': '切换侧栏',
     linecolor: '线路配色',
     urbanonly: '动态演示',
-    'ts-beta': '动态演示为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定',
+    'ts-beta': '动态演示为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定', 'close': '关闭',
     reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
@@ -841,7 +852,7 @@ const STRINGS = {
     'toggle-sidebar': 'Toggle Sidebar',
     linecolor: 'Line colors',
     urbanonly: 'Time Series',
-    'ts-beta': 'Time Series is in beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.', 'ok': 'OK',
+    'ts-beta': 'Time Series is in beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.', 'ok': 'OK', 'close': 'Close',
     reset: 'Reset filters',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
@@ -1708,10 +1719,13 @@ sbBtn.title = T('toggle-sidebar');
 sbBtn.setAttribute('data-i18n-title', 'toggle-sidebar');
 sbBtn.onclick = toggleSidebar;
 view.ui.add(sbBtn, { position: 'top-left', index: 2 });
-// Time Series / 动态演示 switch, on the map so it is easy to find (moved out of the sidebar, HZ 2026-12-12)
+// Time Series / 动态演示 shortcut on the map (HZ 2026-12-12). Hidden until a system is clicked in the
+// Metro / Regional statistics (zoomToSystem); the × on the time slider turns the mode off and hides it again.
+// The sidebar switch is always there too.
 const timeBtn = document.createElement('button');
 timeBtn.className = 'stats-btn time-btn';
 timeBtn.id = 'timeBtn';
+timeBtn.hidden = true;
 timeBtn.innerHTML = `▶ <span data-i18n="urbanonly">${T('urbanonly')}</span> <span class="beta-tag">Beta</span>`;
 timeBtn.onclick = () => toggleUrbanOnly();
 view.ui.add(timeBtn, { position: 'top-left', index: 3 });
@@ -2393,6 +2407,14 @@ async function ensureTimeSlider() {
     if (b) setTimeUnit(b.dataset.unit);
   });
   timeSliderEl.appendChild(unitBar);
+  // × : leave Time Series and hide the map shortcut
+  const tsClose = document.createElement('button');
+  tsClose.className = 'ts-close';
+  tsClose.textContent = '×';
+  tsClose.title = T('close');
+  tsClose.setAttribute('data-i18n-title', 'close');
+  tsClose.onclick = () => { if (urbanOnly) toggleUrbanOnly(); document.getElementById('timeBtn').hidden = true; };
+  timeSliderEl.appendChild(tsClose);
   const inner = document.createElement('div');
   timeSliderEl.appendChild(inner);
   view.ui.add(timeSliderEl, 'manual');
@@ -2468,6 +2490,7 @@ function toggleUrbanOnly() {
   L.lines.minScale          = urbanOnly ? 0 : minScaleFor(8);   // whole-country view while in urban-only mode
   L.intercitylines.minScale = urbanOnly ? 0 : minScaleFor(7);
   document.getElementById('timeBtn').classList.toggle('active', urbanOnly);
+  document.getElementById('tog-urbanonly').classList.toggle('on', urbanOnly);
   // Grey out the national / metro-area controls while they are overridden
   document.querySelectorAll('.layer-row').forEach(r => {
     const m = (r.getAttribute('onclick') || '').match(/toggleLayer\('(\w+)'\)/);
@@ -3217,6 +3240,7 @@ async function zoomToProvPicks() {
 let sysZoomGen = 0;
 async function zoomToSystem(sys) {
   const gen = ++sysZoomGen;
+  document.getElementById('timeBtn').hidden = false;   // offer Time Series once someone looks at a system
   try {
     const exts = (await Promise.all(STATS_LINES.filter(statsLayerOn).map(k => {
       const layer = SL(k), f = cityField(layer);
