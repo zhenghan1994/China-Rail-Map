@@ -176,6 +176,7 @@ header {
 }
 .sr-tag-city { background: rgba(79,142,247,0.15); color: var(--accent); border: 1px solid #4f8ef744; }
 .sr-tag-nat  { background: rgba(224,92,92,0.15);  color: var(--nat);    border: 1px solid #e05c5c44; }
+.sr-tag-place { background: rgba(255,255,255,0.08); color: var(--text); border: 1px solid var(--border2); }
 .sr-tag-int  { background: rgba(167,139,250,0.15);color: var(--intercity); border: 1px solid #a78bfa44; }
 
 .stat-chips { display: flex; gap: 8px; margin-left: auto; }
@@ -598,7 +599,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   <div class="header-sep"></div>
   <div class="search-wrap">
     <span class="search-icon">⌕</span>
-    <input type="text" id="searchInput" placeholder="搜索站名 / Station name…" autocomplete="off"/>
+    <input type="text" id="searchInput" placeholder="搜索站名、线路、系统或省份…" autocomplete="off"/>
     <div id="searchResults"></div>
   </div>
   <div class="stat-chips">
@@ -772,7 +773,7 @@ let lang = (navigator.languages || [navigator.language])
 
 const STRINGS = {
   zh: {
-    placeholder: '搜索站名…',
+    placeholder: '搜索站名、线路、系统或省份…',
     'chip-op': (n) => `${n} 运营`,
     'chip-uc': (n) => `${n} 建设`,
     'chip-pl': (n) => `${n} 规划`,
@@ -822,7 +823,7 @@ const STRINGS = {
     'lyr-natlines':          '国家铁路线',
     'lyr-natstations':       '国铁站点',
     'info-source': '数据源', 'info-crs': '坐标系', 'info-copy': '版权',
-    'tag-city': '城轨', 'tag-nat': '国铁', 'tag-int': '市域',
+    'tag-city': '城轨', 'tag-nat': '国铁', 'tag-int': '市域', 'tag-sys': '系统', 'tag-prov': '省份',
     load0: '加载城市轨道交通线…',
     load1: (n) => `城轨线 ${n} 条，加载国铁线…`,
     load2: (n) => `国铁线 ${n} 条，加载都市圈市域线…`,
@@ -846,7 +847,7 @@ const STRINGS = {
     },
   },
   en: {
-    placeholder: 'Search station name…',
+    placeholder: 'Search station, line, system or province…',
     'chip-op': (n) => `${n} Operating`,
     'chip-uc': (n) => `${n} Under Const.`,
     'chip-pl': (n) => `${n} Planned`,
@@ -896,7 +897,7 @@ const STRINGS = {
     'lyr-natlines':          'National Rail Lines',
     'lyr-natstations':       'National Rail Stations',
     'info-source': 'Data Source', 'info-crs': 'CRS', 'info-copy': 'Copyright',
-    'tag-city': 'Urban', 'tag-nat': 'National', 'tag-int': 'Regional',
+    'tag-city': 'Urban', 'tag-nat': 'National', 'tag-int': 'Regional', 'tag-sys': 'System', 'tag-prov': 'Province',
     load0: 'Loading urban rail lines…',
     load1: (n) => `${n} urban lines, loading national rail…`,
     load2: (n) => `${n} national lines, loading Regional Lines…`,
@@ -2663,6 +2664,76 @@ async function searchLayer(layer, q) {
     });
 }
 
+// Systems, provinces and lines by name (HZ, 2026-12-12). Distinct values from the line layers; clicking zooms.
+const sqlLike = (f, q) => `${f} LIKE '%${q.replace(/'/g, "''")}%'`;
+async function distinctRows(layer, where, fields) {
+  if (!layer.loaded) return [];
+  const res = await layer.queryFeatures({ where, outFields: fields, returnGeometry: false, returnDistinctValues: true,
+    num: layer.capabilities?.query?.maxRecordCount || 2000 });
+  return res.features.map(f => f.attributes);
+}
+async function searchPlaces(q) {
+  const out = [], ql = q.toLowerCase();
+  // Systems (metro and regional lines)
+  const sysSeen = new Set();
+  for (const layer of [L.lines, L.intercitylines]) {
+    const f = findField(layer, 'SystemLocation');
+    if (!f) continue;
+    for (const a of await distinctRows(layer, sqlLike(f, q), [f])) {
+      const v = a[f] == null ? '' : String(a[f]).trim();
+      if (v && !sysSeen.has(v)) { sysSeen.add(v); out.push({ kind: 'sys', name: v, tag: T('tag-sys'), cls: 'sr-tag-place' }); }
+    }
+  }
+  // Provinces (national rail)
+  if (!urbanOnly) {
+    const f = findField(L.natlines, 'State');
+    if (f) for (const a of await distinctRows(L.natlines, sqlLike(f, q), [f])) {
+      const v = a[f] == null ? '' : String(a[f]).trim();
+      if (v) out.push({ kind: 'prov', name: v, tag: T('tag-prov'), cls: 'sr-tag-place' });
+    }
+  }
+  // Lines: one result per line name within a system (metro / regional) or per name (national)
+  const lineSets = [[L.lines, T('tag-city'), 'sr-tag-city'], [L.intercitylines, T('tag-int'), 'sr-tag-int']];
+  if (!urbanOnly) lineSets.push([L.natlines, T('tag-nat'), 'sr-tag-nat']);
+  for (const [layer, tag, cls] of lineSets) {
+    if (!layer.loaded) continue;
+    const nf = findField(layer, 'Name'), ef = findField(layer, 'English_Name');
+    const gf = layer === L.natlines ? null : findField(layer, 'SystemLocation');
+    const sf = findField(layer, 'Status');
+    if (!nf) continue;
+    let where = sqlLike(nf, q);
+    if (ef) where += ` OR UPPER(${ef}) LIKE '%${q.replace(/'/g, "''").toUpperCase()}%'`;
+    const rows = await distinctRows(layer, where, [nf, ef, gf, sf].filter(Boolean));
+    const seen = new Set();
+    for (const a of rows) {
+      if (timeT == null && sf && (isHidden({ Status: a[sf] }) || statusGroup(a[sf]) === '其他')) continue;
+      const name = a[nf], grp = gf ? (a[gf] || '') : '';
+      if (!name || /联络线/.test(name)) continue;
+      const key = name + '|' + grp;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ kind: 'line', name, eng: ef ? a[ef] : '', grp, layer, gf, tag, cls });
+    }
+  }
+  // Exact / starts-with matches first
+  const rank = r => r.name === q ? 0 : (r.name.startsWith(q) || (r.eng || '').toLowerCase().startsWith(ql)) ? 1 : 2;
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+async function zoomToExtents(parts) {   // parts: [layer, where][]
+  const exts = (await Promise.all(parts.filter(([l]) => l.loaded).map(([l, w]) =>
+    l.queryExtent({ where: w }).then(r => r.count ? r.extent : null)))).filter(Boolean);
+  if (exts.length) await view.goTo(exts.reduce((a, b) => a.clone().union(b)).expand(1.15), { duration: 600 });
+}
+function zoomToPlace(r) {
+  const eq = (f, v) => `${f} = ${sqlStr(v)}`;
+  if (r.kind === 'sys') return zoomToExtents([L.lines, L.intercitylines].map(l => [l, findField(l, 'SystemLocation')])
+    .filter(([, f]) => f).map(([l, f]) => [l, eq(f, r.name)]));
+  if (r.kind === 'prov') return zoomToExtents([L.natlines, L.natstations].map(l => [l, findField(l, 'State')])
+    .filter(([, f]) => f).map(([l, f]) => [l, eq(f, r.name)]));
+  const nf = findField(r.layer, 'Name');
+  return zoomToExtents([[r.layer, eq(nf, r.name) + (r.gf && r.grp ? ' AND ' + eq(r.gf, r.grp) : '')]]);
+}
+
 let searchToken = 0, searchTimer = null;
 searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
@@ -2673,25 +2744,37 @@ searchInput.addEventListener('input', () => {
 
 async function runSearch(q) {
   const token = ++searchToken;
-  let cityM = [], natM = [], icM = [];
+  let cityM = [], natM = [], icM = [], places = [];
   try {
-    [cityM, natM, icM] = await Promise.all([
+    [cityM, natM, icM, places] = await Promise.all([
       searchLayer(L.stations, q),
       urbanOnly ? [] : searchLayer(L.natstations, q),
       searchLayer(L.intercitystations, q),
+      searchPlaces(q).catch(e => { console.warn('place search failed', e); return []; }),
     ]);
   } catch (e) { console.warn('search failed', e); return; }
   if (token !== searchToken) return;
 
-  const combined = [
+  const stns = [
     ...consolidateStations(cityM, 'line',   300).map(c => ({ ...c, tag: T('tag-city'), cls: 'sr-tag-city' })),
     ...consolidateStations(natM,  '线路名', 1000).map(c => ({ ...c, tag: T('tag-nat'),  cls: 'sr-tag-nat'  })),
     ...consolidateStations(icM,   '线路名',  500).map(c => ({ ...c, tag: T('tag-int'),  cls: 'sr-tag-int'  })),
-  ].slice(0, 14);
+  ];
+  // Systems / provinces / lines first (up to 8), stations fill the rest (14 in all)
+  const placeRows = places.slice(0, Math.max(8, 14 - stns.length));
+  const combined = [...placeRows, ...stns.slice(0, 14 - placeRows.length)];
 
   if (!combined.length) { searchResults.style.display = 'none'; return; }
 
-  searchResults.innerHTML = combined.map(({ rep, lines, count, tag, cls }, i) => {
+  searchResults.innerHTML = combined.map((c, i) => {
+    if (c.kind) {
+      const sub = c.kind === 'line' ? [c.eng, c.grp].filter(Boolean).join(' · ') : '';
+      return `<div class="sr-item" data-idx="${i}">
+      <span class="sr-name">${esc(c.name)}<span class="sr-tag ${c.cls}">${c.tag}</span></span>
+      ${sub ? `<span class="sr-sub">${esc(sub)}</span>` : ''}
+    </div>`;
+    }
+    const { rep, lines, count, tag, cls } = c;
     const p = rep.properties;
     const loc = p.SystemLocation || p.State || '';
     const lineStr = lines.slice(0, 4).join(' · ') + (lines.length > 4 ? ' …' : '');
@@ -2706,6 +2789,12 @@ async function runSearch(q) {
 
   searchResults.querySelectorAll('.sr-item').forEach((el, i) => {
     el.onclick = () => {
+      if (combined[i].kind) {
+        zoomToPlace(combined[i]).catch(e => { if (e?.name !== 'AbortError') console.warn('zoom failed', e); });
+        searchInput.value = combined[i].name;
+        searchResults.style.display = 'none';
+        return;
+      }
       const { rep } = combined[i];
       const [lng, lat] = rep.geometry.coordinates;
       view.goTo({ center: [lng, lat], zoom: 14 });
