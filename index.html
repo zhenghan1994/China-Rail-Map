@@ -352,6 +352,7 @@ header {
 }
 .stn-label-op { text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg), 0 0 6px var(--bg), 0 0 6px var(--bg); }
 .stn-label-uc { text-shadow: 0 0 3px #aaaaaa, 0 0 3px #aaaaaa, 0 0 3px #aaaaaa; }
+.stn-label-dim { opacity: 0.3; }
 
 .map-tip {
   position: absolute; left: 0; top: 0; display: none; pointer-events: none; z-index: 20;
@@ -764,7 +765,7 @@ const STRINGS = {
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '设计速度',
-    'stats-note-prov-pick': '点击省份可筛选地图、合计与增长趋势（可多选，再次点击取消）；点击 ▸ 查看线路。',
+    'stats-note-prov-pick': '点击省份可在地图上突出显示，并只统计所选省份的合计与增长趋势（可多选，再次点击取消）；点击 ▸ 查看线路。',
     'stats-shared': '国铁共线',
     'stats-note-nat-scope': '本图及统计中的国家铁路仅包括开行市郊列车或和谐号、复兴号动车组的线路。',
     'stats-note-open-bysys': '建设中线路开通季度为预测，实际开通日期以官方为准。',
@@ -836,7 +837,7 @@ const STRINGS = {
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Design speed',
-    'stats-note-prov-pick': 'Click a province to filter the map, the total and the growth chart (pick several; click again to unpick). Click ▸ to list its lines.',
+    'stats-note-prov-pick': 'Click a province to highlight it on the map and count only the picked provinces in the total and the growth chart (pick several; click again to unpick). Click ▸ to list its lines.',
     'stats-shared': 'On national rail',
     'stats-note-nat-scope': 'National rail on this map and in these statistics covers only the regional rail, high-speed rail and higher-speed rail network: lines served by suburban trains or diesel or electric multiple units (DMU or EMU).',
     'stats-note-open-bysys': 'Opening quarter for lines under construction are updated based on best information available. Actual opening date can differ.',
@@ -1472,16 +1473,14 @@ const visService = {};
 const visNatService = {};
 NAT_SVC_DEFS.forEach(d => { visNatService[d.id] = true; });
 // National Rail stats table: provinces picked by clicking their rows (State as stored, '' = not set).
-// Empty = no selection = everything. Filters the national layers on the map, the table total and the growth chart.
+// Empty = no selection = everything. On the map, national features outside the picked provinces are dimmed
+// (not hidden); the table total and the growth chart count the picked provinces only.
 const statsProvSel = new Set();
-// 设计速度 narrowed in the statistics (any speed chip off): the map shows only the matching national lines;
-// stations (no design speed) and the metro / regional layers are hidden, labels included
+// 设计速度 narrowed in the statistics (any speed chip off): on the map the matching national lines stay as they are
+// and everything else (other national lines, all stations, metro / regional layers, labels) is dimmed
 let mapSpeedOnly = false;
 const provKey = p => p.State == null ? '' : String(p.State).trim();
 const provPicked = p => !statsProvSel.size || statsProvSel.has(provKey(p));
-const provArcade = () => statsProvSel.size ? `
-var VP = ${JSON.stringify([...statsProvSel])};
-if (!Includes(VP, IIf(IsEmpty($feature.State), '', Trim($feature.State)))) { return null; }` : '';
 const visLayer   = { lines: true, stations: true, natlines: true, natstations: true, intercitylines: true, intercitystations: true };
 const URBAN_LAYERS = ['lines', 'stations', 'intercitylines', 'intercitystations'];
 let urbanOnly = false;
@@ -1694,8 +1693,52 @@ if (window.innerWidth <= 640) {
 const currentZoom = () => Math.round(view.zoom);
 
 function applyVisibility() {
-  for (const k in L) L[k].visible = ready[k] && layerOn(k) && (!mapSpeedOnly || k === 'natlines');
+  for (const k in L) L[k].visible = ready[k] && layerOn(k);
   NAT_AUX.forEach(l => { l.visible = L.natlines.visible; });
+  applyMapEffects();
+}
+// Map highlight for the stats selections (province picks, narrowed design speed): features that match keep
+// their look, everything else is drawn at MAP_DIM. Feature effects only change the drawing, so the statistics
+// queries and popups are unaffected. Values are matched exactly as stored.
+const MAP_DIM = 'opacity(25%)';
+const sqlStr = v => `'${String(v).replace(/'/g, "''")}'`;
+function provWhere(layer) {
+  const f = findField(layer, 'State');
+  if (!statsProvSel.size || !f) return '';
+  const named = [...statsProvSel].filter(v => v !== '');
+  const parts = named.length ? [`${f} IN (${named.map(sqlStr).join(', ')})`] : [];
+  if (statsProvSel.has('')) parts.push(`(${f} IS NULL OR ${f} = '')`);
+  return `(${parts.join(' OR ')})`;
+}
+function speedWhere(layer) {
+  const f = findField(layer, 'DesignSpeed');
+  if (!mapSpeedOnly || !statsSpeedSel || !f) return '';
+  const parts = [...statsSpeedSel].map(k => {
+    if (k === '') return `${f} IS NULL`;
+    const b = SPEED_BANDS.find(x => x.key === k);
+    if (b) return '(' + [Number.isFinite(b.min) ? `${f} >= ${b.min}` : '', Number.isFinite(b.max) ? `${f} <= ${b.max}` : '']
+      .filter(Boolean).join(' AND ') + ')';
+    return isFinite(Number(k)) ? `${f} = ${Number(k)}` : `${f} = ${sqlStr(k)}`;
+  });
+  return parts.length ? `(${parts.join(' OR ')})` : '1=0';
+}
+let effectGen = 0;
+async function applyMapEffects() {
+  const gen = ++effectGen;
+  const natWhere = [provWhere(L.natlines), speedWhere(L.natlines)].filter(Boolean).join(' AND ');
+  const want = new globalThis.Map([
+    [L.natlines, natWhere], [NAT_CL, natWhere],
+    [L.natstations, mapSpeedOnly ? '1=0' : provWhere(L.natstations)],
+    ...['lines', 'stations', 'intercitylines', 'intercitystations'].map(k => [L[k], mapSpeedOnly ? '1=0' : '']),
+  ]);
+  for (const [layer, where] of want) {
+    if (!layer.loaded) continue;                       // applied again by applyVisibility once it loads
+    try {
+      const lv = await view.whenLayerView(layer);
+      if (gen !== effectGen) return;
+      lv.featureEffect = where ? { filter: { where }, excludedEffect: MAP_DIM } : null;
+    } catch (e) { console.warn('map highlight failed', layer.title, e); }
+  }
 }
 
 // ═════════════════════════════════════════════════════════
@@ -1743,7 +1786,7 @@ function renderNatLines() {
   if (!meta.natCombos) return;
   const expr = `${ARC_BASE}${ARC_NAT}
 var VS = ${arr(visGroups())};
-var VCAT = ${arr(visNatCats())};${provArcade()}${speedArcade()}
+var VCAT = ${arr(visNatCats())};
 var g = eff();
 if (!Includes(VS, g)) { return null; }
 var cat = natCat();
@@ -1783,7 +1826,7 @@ return g;`;
 function renderNatStations() {
   const z = currentZoom();
   const expr = `${ARC_BASE}
-var VS = ${arr(visGroups())};${provArcade()}
+var VS = ${arr(visGroups())};
 var g = eff();
 if (!Includes(VS, g)) { return null; }
 var iu = $feature.Service == 'Interurban Rail';
@@ -1943,9 +1986,9 @@ async function refreshLabels() {
 
   const zoom = currentZoom();
   const want = {
-    natstations:       !mapSpeedOnly && layerOn('natstations') && ready.natstations && zoom >= 10,
-    intercitystations: !mapSpeedOnly && layerOn('intercitystations') && ready.intercitystations && zoom >= 12,
-    stations:          !mapSpeedOnly && layerOn('stations') && ready.stations && zoom >= 14,
+    natstations:       layerOn('natstations') && ready.natstations && zoom >= 10,
+    intercitystations: layerOn('intercitystations') && ready.intercitystations && zoom >= 12,
+    stations:          layerOn('stations') && ready.stations && zoom >= 14,
   };
   let nat = [], ic = [], city = [];
   try {
@@ -1963,7 +2006,7 @@ async function refreshLabels() {
 
   // Priority order as in Leaflet: national → intercity → city
   {
-    const visible = nat.filter(f => vis(f) && provPicked(f.properties) && !(f.properties.Service === 'Interurban Rail' && zoom < 10));
+    const visible = nat.filter(f => vis(f) && !(f.properties.Service === 'Interurban Rail' && zoom < 10));
     const inViewNat = visible.filter(f => f.properties.Service !== 'Interurban Rail');
     const inViewIU  = zoom >= 12 ? visible.filter(f => f.properties.Service === 'Interurban Rail') : [];
     const picked = new Set([
@@ -1995,7 +2038,8 @@ async function refreshLabels() {
     const dir = pickLabelDir(pt, f.properties.Name, size, sharedLabelPool);
     const el = document.createElement('div');
     const lg = timeT == null ? effectiveStatus(f.properties) : statusAt(f.properties, f.key);
-    el.className = `stn-label ${lg === '运营中' ? 'stn-label-op' : 'stn-label-uc'}`;
+    const dim = mapSpeedOnly || (f.key === 'natstations' && !provPicked(f.properties));   // matches the map highlight
+    el.className = `stn-label ${lg === '运营中' ? 'stn-label-op' : 'stn-label-uc'}${dim ? ' stn-label-dim' : ''}`;
     el.textContent = f.properties.Name;
     frag.appendChild(el);
     next.push({ el, geom: f.geom, dir });
@@ -2994,28 +3038,9 @@ function resetStatsFilters() {
   statsProvSel.clear(); mapSpeedOnly = false; refreshNatMap();
   renderStats();
 }
-// 设计速度 chips also filter national lines on the map (same groups as speedOf). Stations have no design speed.
-function speedArcade() {
-  if (!statsSpeedSel || !fld(L.natlines, 'DesignSpeed')) return '';
-  const lim = v => Number.isFinite(v) ? v : null;
-  const tests = SPEED_BANDS.map(b => {
-    const c = [lim(b.min) != null ? `ds >= ${b.min}` : '', lim(b.max) != null ? `ds <= ${b.max}` : ''].filter(Boolean).join(' && ') || 'true';
-    return `if (${c}) { sk = ${JSON.stringify(b.key)}; }`;
-  }).reverse().join('\n');   // first matching band wins, as in speedOf
-  return `
-var ds = $feature.DesignSpeed;
-var sk = '';
-if (!IsEmpty(ds)) {
-sk = Text(ds);
-${tests}
-}
-if (!Includes(${JSON.stringify([...statsSpeedSel])}, sk)) { return null; }`;
-}
-// Re-draw the national layers after the province selection or the design-speed chips change
+// Re-apply the map highlight after the province picks or the design-speed chips change
 function refreshNatMap() {
-  applyVisibility();
-  renderNatLines();
-  if (ready.natstations) renderNatStations();
+  applyMapEffects();
   refreshLabels();
 }
 function wireStatsFilters(data) {
