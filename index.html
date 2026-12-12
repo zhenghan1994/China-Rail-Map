@@ -2238,6 +2238,21 @@ view.on('click', async e => {
   if (hit) openMapPopup(KEY_OF.get(hit.graphic.layer), hit.graphic.attributes, e.mapPoint, hit.graphic);
   else closeMapPopup();
 });
+// Double-click on an empty part of the map clears the highlight (statistics selection and any selected feature)
+// instead of zooming in; on a feature, or with nothing highlighted, it zooms as usual.
+view.on('double-click', async e => {
+  const statsHl = statsProvSel.size > 0 || mapSpeedOnly;
+  if (!statsHl && !highlightHandle && !popupAnchor) return;
+  e.stopPropagation();                                   // decide before the default zoom runs
+  let hit = null;
+  try {
+    const res = await view.hitTest(e, { include: HIT_LAYERS.filter(l => l.loaded && l.visible) });
+    hit = res.results.find(r => r.type === 'graphic');
+  } catch (_) {}
+  if (hit) { view.goTo({ target: e.mapPoint, zoom: view.zoom + 1 }).catch(() => {}); return; }
+  closeMapPopup();
+  if (statsHl) clearStatsHighlight();
+});
 
 // ═════════════════════════════════════════════════════════
 // Toggles
@@ -2841,9 +2856,10 @@ clearHlBtn.id = 'clearHlBtn';
 clearHlBtn.setAttribute('data-i18n', 'clear-hl');
 clearHlBtn.textContent = T('clear-hl');
 clearHlBtn.hidden = true;
-clearHlBtn.onclick = clearHighlight;
+clearHlBtn.onclick = clearStatsHighlight;
 view.ui.add(clearHlBtn, 'top-right');
-function clearHighlight() {
+// (named apart from the popup's clearHighlight(), which removes the selected feature's halo)
+function clearStatsHighlight() {
   statsProvSel.clear(); statsSpeedSel = null; mapSpeedOnly = false;
   refreshNatMap();
   if (!statsPanel.hidden) renderStats();
