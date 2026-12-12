@@ -2860,8 +2860,9 @@ document.addEventListener('click', e => {
 });
 
 // ── 历史上的今天 / Line of the Day (HZ, 2026-12-12) ──
-// Metro, regional and national lines whose OpenDate or CloseDate falls on today's month and day in an earlier
-// year (or today). One item per line name within its system (national: per name), per event and date.
+// Metro, regional and national lines whose OpenDate falls on today's month and day in an earlier year (or today).
+// Lines that have since closed are left out (not drawn on the map; HZ 2026-12-12), so there are no closing items.
+// One item per line name within its system (national: per name) and opening year.
 // A map button (top-left) shows the count and opens a card; clicking an item zooms to it and flashes it.
 let otdItems = null;
 async function loadLineOfDay() {
@@ -2871,14 +2872,17 @@ async function loadLineOfDay() {
   for (const [layer, tagKey, cls] of sets) {
     try { await layer.when(); } catch { continue; }
     const nf = findField(layer, 'Name'), of = findField(layer, 'OpenDate'), cf = findField(layer, 'CloseDate');
+    const sf = findField(layer, 'Status');
     const gf = layer === L.natlines ? null : findField(layer, 'SystemLocation');
-    if (!nf || (!of && !cf)) continue;
-    const rows = await queryAll(layer, { where: [of, cf].filter(Boolean).map(f => `${f} IS NOT NULL`).join(' OR '),
-      outFields: [layer.objectIdField, nf, of, cf, gf].filter(Boolean) });
+    if (!nf || !of) continue;
+    const rows = await queryAll(layer, { where: `${of} IS NOT NULL`,
+      outFields: [layer.objectIdField, nf, of, cf, sf, gf].filter(Boolean) });
     for (const a of rows) {
       const name = a[nf];
       if (!name || /联络线/.test(name)) continue;
-      for (const [f, ev] of [[of, 'open'], [cf, 'close']]) {
+      const closed = cf ? toMs(a[cf]) : null;
+      if ((closed != null && closed <= now.getTime()) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
+      for (const [f, ev] of [[of, 'open']]) {
         const t = f ? toMs(a[f]) : null;
         if (t == null) continue;
         const dt = new Date(t);
