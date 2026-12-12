@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-visual"/>
 <title>中国城市轨道交通网络 v3.4</title>
 <script>
 /* Runs before the ArcGIS library: reports load failures and script errors on screen (phones have no visible console) */
@@ -556,6 +556,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   .stat-chips { display: none; }
   .header-sep { display: none; }
   .search-wrap { max-width: none; min-width: 0; }
+  .search-wrap input { font-size: 16px; padding-top: 5px; padding-bottom: 5px; }   /* iOS zooms the page into inputs under 16px */
   .mobile-hidden { display: none !important; }
 
   :root { --peek: 30px; }
