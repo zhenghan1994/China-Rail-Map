@@ -3112,6 +3112,19 @@ function statsKm(layer, k, a) {
   return km * m;
 }
 
+// Province picks: zoom to all picked provinces together (national lines and stations); none left → stay put
+let provZoomGen = 0;
+async function zoomToProvPicks() {
+  const gen = ++provZoomGen;
+  if (!statsProvSel.size) return;
+  try {
+    const exts = (await Promise.all([L.natlines, L.natstations].filter(l => l.loaded && provWhere(l)).map(l =>
+      l.queryExtent({ where: provWhere(l) }).then(r => r.count ? r.extent : null)))).filter(Boolean);
+    if (gen !== provZoomGen || !exts.length) return;
+    const ext = exts.reduce((a, b) => a.clone().union(b));
+    await view.goTo(ext.expand(1.15), { duration: 600 });
+  } catch (e) { if (e?.name !== 'AbortError') console.warn('zoom to provinces failed', e); }
+}
 // Expanded line list: clicking a line zooms the map to it — the part in that row's system (or province, National Rail)
 async function zoomToStatsLine(k, name, group) {
   const layer = SL(k), gf = byProv() ? fld(layer, 'State') : cityField(layer);
@@ -3220,6 +3233,7 @@ function renderCityStats(data) {
       const p = tr.dataset.prov;
       statsProvSel.has(p) ? statsProvSel.delete(p) : statsProvSel.add(p);
       refreshNatMap();
+      zoomToProvPicks();
     } else {
       const c = tr.dataset.city;
       statsExpanded.has(c) ? statsExpanded.delete(c) : statsExpanded.add(c);
