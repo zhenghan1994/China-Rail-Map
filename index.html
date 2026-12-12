@@ -2185,6 +2185,25 @@ function clearHighlight() {
   highlightToken++;
   if (highlightHandle) { highlightHandle.remove(); highlightHandle = null; }
 }
+// Flash features found by search (like double-click in ArcGIS Pro): the same SDK highlight, switched on and off
+// a few times. parts: [layer, { where } | { oids }][]. A new flash cancels the one still running.
+let flashGen = 0;
+async function flashFeatures(parts) {
+  const gen = ++flashGen;
+  const sets = (await Promise.all(parts.filter(([l]) => l.loaded).map(async ([layer, q]) => {
+    const oids = q.oids || await layer.queryObjectIds({ where: q.where });
+    return oids && oids.length ? [await view.whenLayerView(layer), oids] : null;
+  }))).filter(Boolean);
+  if (gen !== flashGen || !sets.length) return;
+  for (let i = 0; i < 3; i++) {                       // on 400 ms, off 250 ms, three times
+    const hs = sets.map(([lv, oids]) => lv.highlight(oids));
+    await new Promise(r => setTimeout(r, 400));
+    hs.forEach(h => h.remove());
+    if (gen !== flashGen) return;
+    await new Promise(r => setTimeout(r, 250));
+    if (gen !== flashGen) return;
+  }
+}
 
 function positionPopup() {
   if (!popupAnchor) return;
@@ -2634,11 +2653,13 @@ function consolidateStations(features, lineField, thresholdM) {
     const existing = clusters.find(c =>
       c.rep.properties.Name === name && distM(lat, lng, c.lat, c.lng) <= thresholdM
     );
+    const oid = f.layer ? f.properties[f.layer.objectIdField] : null;
     if (existing) {
       existing.count++;
+      if (oid != null) existing.oids.push(oid);
       if (lineName && !existing.lines.includes(lineName)) existing.lines.push(lineName);
     } else {
-      clusters.push({ rep: f, lat, lng, lines: lineName ? [lineName] : [], count: 1 });
+      clusters.push({ rep: f, lat, lng, lines: lineName ? [lineName] : [], count: 1, oids: oid != null ? [oid] : [] });
     }
   });
   return clusters;
@@ -2657,7 +2678,7 @@ async function searchLayer(layer, q) {
   });
   const ql = q.toLowerCase();
   return res.features
-    .map(f => ({ properties: f.attributes, geometry: { coordinates: [f.geometry.x, f.geometry.y] } }))
+    .map(f => ({ properties: f.attributes, geometry: { coordinates: [f.geometry.x, f.geometry.y] }, layer }))
     .filter(f => {
       const p = f.properties;
       if (timeT == null && (isHidden(p) || statusGroup(p.Status) === '其他')) return false;   // 已停用 etc.: slider only
@@ -2721,10 +2742,12 @@ async function searchPlaces(q) {
   const rank = r => r.name === q ? 0 : (r.name.startsWith(q) || (r.eng || '').toLowerCase().startsWith(ql)) ? 1 : 2;
   return out.sort((a, b) => rank(a) - rank(b));
 }
-async function zoomToExtents(parts) {   // parts: [layer, where][]
+async function zoomToExtents(parts) {   // parts: [layer, where][]; zooms, then flashes what it zoomed to
   const exts = (await Promise.all(parts.filter(([l]) => l.loaded).map(([l, w]) =>
     l.queryExtent({ where: w }).then(r => r.count ? r.extent : null)))).filter(Boolean);
-  if (exts.length) await view.goTo(exts.reduce((a, b) => a.clone().union(b)).expand(1.15), { duration: 600 });
+  if (!exts.length) return;
+  await view.goTo(exts.reduce((a, b) => a.clone().union(b)).expand(1.15), { duration: 600 });
+  flashFeatures(parts.map(([l, w]) => [l, { where: w }]));
 }
 function zoomToPlace(r) {
   const eq = (f, v) => `${f} = ${sqlStr(v)}`;
@@ -2798,9 +2821,11 @@ async function runSearch(q) {
         searchResults.style.display = 'none';
         return;
       }
-      const { rep } = combined[i];
+      const { rep, oids } = combined[i];
       const [lng, lat] = rep.geometry.coordinates;
-      view.goTo({ center: [lng, lat], zoom: 14 });
+      view.goTo({ center: [lng, lat], zoom: 14 })
+        .then(() => { if (rep.layer && oids?.length) flashFeatures([[rep.layer, { oids }]]); })
+        .catch(e => { if (e?.name !== 'AbortError') console.warn('zoom failed', e); });
       searchInput.value = rep.properties.Name || '';
       searchResults.style.display = 'none';
     };
