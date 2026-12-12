@@ -2470,9 +2470,12 @@ async function setTimeMode(on) {
   refreshLabels();
 }
 
-// Beta notice for Time Series: a dialog each time the mode is switched on; OK (or a click outside / Esc) closes it
+// Beta notice for Time Series: a dialog the first time the mode is switched on during a visit (page load);
+// OK (or a click outside / Esc) closes it
+let betaNoticeShown = false;
 function showBetaNotice() {
-  if (document.querySelector('.beta-dlg')) return;
+  if (betaNoticeShown || document.querySelector('.beta-dlg')) return;
+  betaNoticeShown = true;
   const dlg = document.createElement('div');
   dlg.className = 'beta-dlg';
   dlg.setAttribute('role', 'dialog');
