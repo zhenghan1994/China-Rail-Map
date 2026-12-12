@@ -629,7 +629,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
         </div>
         <div class="status-row" onclick="toggleUrbanOnly()">
           <div class="layer-swatch" style="background:linear-gradient(90deg,#E6E600,#0070FF,#FFAA00);border-radius:2px"></div>
-          <span class="status-label"><span data-i18n="urbanonly">动态演示</span> <span class="beta-tag">Beta</span></span>
+          <span class="status-label"><span data-i18n="urbanonly">时间轴</span> <span class="beta-tag">Beta</span></span>
           <div class="tog" id="tog-urbanonly"></div>
         </div>
       </div>
@@ -778,8 +778,8 @@ const STRINGS = {
     'chip-pl': (n) => `${n} 规划`,
     'toggle-sidebar': '切换侧栏',
     linecolor: '线路配色',
-    urbanonly: '动态演示',
-    'ts-beta': '动态演示为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定', 'close': '关闭',
+    urbanonly: '时间轴',
+    'ts-beta': '时间轴为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定', 'close': '关闭',
     reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
@@ -808,7 +808,7 @@ const STRINGS = {
     'stats-note-speed-stns': '车站没有设计速度，按设计速度筛选时不显示车站数。',
     'stats-note-shared': '“国铁共线”为开行市域列车的国家铁路线路与车站，按所属系统计入；其线路里程同时计入“国家铁路”。计划开行市域列车的线路计为在建。',
     'stats-set-national': '国家铁路', 'stats-short-national': '国家铁路', 'stats-tab-prov': '按省份', 'stats-prov': '省份',
-    'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '“动态演示”开启时不显示国家铁路统计，关闭后可查看。',
+    'stats-allprov': '视图内全部省份', 'stats-nat-excluded': '“时间轴”开启时不显示国家铁路统计，关闭后可查看。',
     'stats-note-prov-all': '统计包含全部“国家铁路”，按所在省份汇总，状态与类型以上方筛选为准。合计中的线路与车站按名称去重。',
     'stats-table': '表格', 'stats-chart': '图表', 'stats-year': '年份', 'stats-km': '运营里程 (km)',
     'stats-note-city': (tab) => `统计仅包含当前地图视图内的“${tab}”，视图边界相交的线路按全长计入，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
@@ -1720,7 +1720,7 @@ sbBtn.title = T('toggle-sidebar');
 sbBtn.setAttribute('data-i18n-title', 'toggle-sidebar');
 sbBtn.onclick = toggleSidebar;
 view.ui.add(sbBtn, { position: 'top-left', index: 2 });
-// Time Series / 动态演示 shortcut on the map (HZ 2026-12-12). Hidden until a system is clicked in the
+// Time Series / 时间轴 shortcut on the map (HZ 2026-12-12). Hidden until a system is clicked in the
 // Metro / Regional statistics (zoomToSystem); the × on the time slider turns the mode off and hides it again.
 // The sidebar switch is always there too.
 const timeBtn = document.createElement('button');
