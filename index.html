@@ -439,7 +439,20 @@ header {
   padding: 6px 12px; border-radius: 4px; cursor: pointer;
 }
 .stats-btn:hover, .stats-btn.active { border-color: var(--accent); color: var(--accent); }
-.time-btn[hidden] { display: none; }
+.time-btn[hidden], .otd-btn[hidden] { display: none; }
+.otd-btn { white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+.otd-count { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; text-align: center; }
+.otd-box { width: min(420px, calc(100% - 32px)); max-height: 70vh; max-height: 70dvh; display: flex; flex-direction: column; padding: 14px 0 6px; }
+.otd-head { padding: 0 16px 10px; border-bottom: 1px solid var(--border2); position: relative; }
+.otd-date { color: var(--muted2); font-size: 12px; margin-left: 6px; }
+.otd-x { position: absolute; right: 10px; top: -4px; border: none; background: none; color: var(--muted2); font-size: 20px; cursor: pointer; }
+.otd-list { overflow-y: auto; }
+.otd-item { display: flex; gap: 12px; width: 100%; text-align: left; padding: 8px 16px; border: none; border-bottom: 1px solid var(--border2); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.otd-item:hover { background: rgba(79,142,247,0.1); }
+.otd-yr { flex: 0 0 52px; font-weight: 600; display: flex; flex-direction: column; }
+.otd-yr small { font-weight: 400; font-size: 10px; color: var(--muted2); }
+.otd-main { display: flex; flex-direction: column; min-width: 0; }
+.otd-sub { color: var(--muted2); font-size: 11px; }
 .ts-close {
   position: absolute; top: 4px; right: 6px; z-index: 1; width: 22px; height: 22px; padding: 0;
   border: none; background: transparent; color: var(--muted2); font-size: 18px; line-height: 22px; cursor: pointer;
@@ -783,6 +796,7 @@ const STRINGS = {
     linecolor: '线路配色',
     urbanonly: '时间轴',
     'ts-beta': '时间轴为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定', 'close': '关闭',
+    'otd-title': '历史上的今天', 'otd-open': '开通', 'otd-close': '停运', 'otd-ago': '{n}年前', 'otd-ago1': '1年前', 'otd-today': '今天',
     reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
@@ -857,6 +871,7 @@ const STRINGS = {
     linecolor: 'Line colors',
     urbanonly: 'Time Series',
     'ts-beta': 'Time Series is in beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.', 'ok': 'OK', 'close': 'Close',
+    'otd-title': 'Line of the Day', 'otd-open': 'Opened', 'otd-close': 'Closed', 'otd-ago': '{n} years ago', 'otd-ago1': '1 year ago', 'otd-today': 'Today',
     reset: 'Reset filters',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
@@ -1733,6 +1748,15 @@ timeBtn.hidden = true;
 timeBtn.innerHTML = `▶ <span data-i18n="urbanonly">${T('urbanonly')}</span> <span class="beta-tag">Beta</span>`;
 timeBtn.onclick = () => toggleUrbanOnly();
 view.ui.add(timeBtn, { position: 'top-left', index: 3 });
+// 历史上的今天 / Line of the Day: shown when something opened or closed on today's date (loadLineOfDay)
+const otdBtn = document.createElement('button');
+otdBtn.className = 'stats-btn otd-btn';
+otdBtn.id = 'otdBtn';
+otdBtn.hidden = true;
+otdBtn.innerHTML = `<span data-i18n="otd-title">${T('otd-title')}</span> <span class="otd-count"></span>`;
+otdBtn.onclick = () => showLineOfDay();
+view.ui.add(otdBtn, { position: 'top-left', index: 4 });
+loadLineOfDay().catch(e => console.warn('line of the day failed', e));
 
 if (window.innerWidth <= 640) {
   document.getElementById('sidebar').classList.add('collapsed');
@@ -2834,6 +2858,75 @@ async function runSearch(q) {
 document.addEventListener('click', e => {
   if (!e.target.closest('.search-wrap')) searchResults.style.display = 'none';
 });
+
+// ── 历史上的今天 / Line of the Day (HZ, 2026-12-12) ──
+// Metro, regional and national lines whose OpenDate or CloseDate falls on today's month and day in an earlier
+// year (or today). One item per line name within its system (national: per name), per event and date.
+// A map button (top-left) shows the count and opens a card; clicking an item zooms to it and flashes it.
+let otdItems = null;
+async function loadLineOfDay() {
+  const now = new Date(), m = now.getMonth(), d = now.getDate(), y = now.getFullYear();
+  const sets = [[L.lines, 'tag-city', 'sr-tag-city'], [L.intercitylines, 'tag-int', 'sr-tag-int'], [L.natlines, 'tag-nat', 'sr-tag-nat']];
+  const items = new globalThis.Map();
+  for (const [layer, tagKey, cls] of sets) {
+    try { await layer.when(); } catch { continue; }
+    const nf = findField(layer, 'Name'), of = findField(layer, 'OpenDate'), cf = findField(layer, 'CloseDate');
+    const gf = layer === L.natlines ? null : findField(layer, 'SystemLocation');
+    if (!nf || (!of && !cf)) continue;
+    const rows = await queryAll(layer, { where: [of, cf].filter(Boolean).map(f => `${f} IS NOT NULL`).join(' OR '),
+      outFields: [layer.objectIdField, nf, of, cf, gf].filter(Boolean) });
+    for (const a of rows) {
+      const name = a[nf];
+      if (!name || /联络线/.test(name)) continue;
+      for (const [f, ev] of [[of, 'open'], [cf, 'close']]) {
+        const t = f ? toMs(a[f]) : null;
+        if (t == null) continue;
+        const dt = new Date(t);
+        if (dt.getMonth() !== m || dt.getDate() !== d || dt.getFullYear() > y) continue;
+        const grp = gf ? (a[gf] || '') : '';
+        const key = [tagKey, name, grp, ev, dt.getFullYear()].join('|');
+        if (!items.has(key)) items.set(key, { layer, tagKey, cls, name, grp, ev, year: dt.getFullYear(), oids: [] });
+        items.get(key).oids.push(a[layer.objectIdField]);
+      }
+    }
+  }
+  otdItems = [...items.values()].sort((a, b) => b.year - a.year || a.name.localeCompare(b.name, 'zh'));
+  const btn = document.getElementById('otdBtn');
+  btn.hidden = !otdItems.length;
+  btn.querySelector('.otd-count').textContent = otdItems.length;
+}
+function showLineOfDay() {
+  if (!otdItems || document.querySelector('.otd-dlg')) return;
+  const y = new Date().getFullYear();
+  const ago = yr => yr === y ? T('otd-today') : (y - yr === 1 ? T('otd-ago1') : T('otd-ago').replace('{n}', y - yr));
+  const dlg = document.createElement('div');
+  dlg.className = 'beta-dlg otd-dlg';
+  dlg.setAttribute('role', 'dialog');
+  dlg.innerHTML = `<div class="beta-dlg-box otd-box">
+    <div class="otd-head"><b>${esc(T('otd-title'))}</b> <span class="otd-date">${esc(new Date().toLocaleDateString(lang === 'en' ? 'en-US' : 'zh-CN', { month: 'long', day: 'numeric' }))}</span>
+      <button class="otd-x" aria-label="${esc(T('close'))}">×</button></div>
+    <div class="otd-list">${otdItems.map((it, i) => `<button class="otd-item" data-i="${i}">
+      <span class="otd-yr">${it.year}<small>${esc(ago(it.year))}</small></span>
+      <span class="otd-main"><span class="otd-name">${esc(it.name)}<span class="sr-tag ${it.cls}">${esc(T(it.tagKey))}</span></span>
+        <span class="otd-sub">${esc([T(it.ev === 'open' ? 'otd-open' : 'otd-close'), it.grp].filter(Boolean).join(' · '))}</span></span>
+    </button>`).join('')}</div></div>`;
+  const close = () => { dlg.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  dlg.addEventListener('click', async e => {
+    if (e.target === dlg || e.target.closest('.otd-x')) return close();
+    const b = e.target.closest('.otd-item');
+    if (!b) return;
+    const it = otdItems[Number(b.dataset.i)];
+    close();
+    try {
+      const r = await it.layer.queryExtent({ objectIds: it.oids });
+      if (r.count) await view.goTo(r.extent.expand(1.15), { duration: 600 });
+      flashFeatures([[it.layer, { oids: it.oids }]]);
+    } catch (err) { if (err?.name !== 'AbortError') console.warn('zoom failed', err); }
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(dlg);
+}
 
 // ═════════════════════════════════════════════════════════
 // i18n apply
