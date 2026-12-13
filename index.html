@@ -2872,14 +2872,15 @@ async function loadLineOfDay() {
   for (const [layer, tagKey, cls] of sets) {
     try { await layer.when(); } catch { continue; }
     const nf = findField(layer, 'Name'), of = findField(layer, 'OpenDate'), cf = findField(layer, 'CloseDate');
-    const sf = findField(layer, 'Status');
+    const sf = findField(layer, 'Status'), tf = findField(layer, 'ServiceType');
     const gf = layer === L.natlines ? null : findField(layer, 'SystemLocation');
     if (!nf || !of) continue;
     const rows = await queryAll(layer, { where: `${of} IS NOT NULL`,
-      outFields: [layer.objectIdField, nf, of, cf, sf, gf].filter(Boolean) });
+      outFields: [layer.objectIdField, nf, of, cf, sf, gf, tf].filter(Boolean) });
     for (const a of rows) {
       const name = a[nf];
       if (!name || /联络线/.test(name)) continue;
+      if (tf && SVC_DEFAULT_OFF.has(a[tf])) continue;   // no BRT or heritage streetcar (HZ, 2026-12-13)
       const closed = cf ? toMs(a[cf]) : null;
       if ((closed != null && closed <= now.getTime()) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
       for (const [f, ev] of [[of, 'open']]) {
