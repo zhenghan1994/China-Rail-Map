@@ -1030,13 +1030,12 @@ function trackStyle(p, base) {
   if (tn === 0 || (tn != null && tn >= 2)) return { weight: base * 2, offset: 0 };
   return { weight: base, offset: 0 };
 }
-function centerlineStyle(p) {
-  const tn  = p.TrackNumber      != null ? Number(p.TrackNumber)      : null;
-  const ttn = p.TotalTrackNumber != null ? Number(p.TotalTrackNumber) : null;
-  return {
-    clWeight: (tn == null || tn > 1) ? 1 : Math.min(2, tn) * 0.5,
-    clOffset: (tn == null || tn > 1 || tn === ttn) ? 0 : (2 - tn) * 0.5,
-  };
+// White centreline (HZ, 2026-12-13; matches the Pro Width1 / Offset2 expressions): one third of the coloured line's
+// width. Centred on it, except on a half-corridor line (1 of 2, 2 of 4 — trackStyle shifts those to one side), where it
+// runs along the coloured line's inner edge, the side toward the corridor's middle. clOffset is relative to the
+// coloured line's own offset.
+function centerlineStyle(weight, offset) {
+  return { clWeight: weight / 3, clOffset: offset ? -Math.sign(offset) * weight / 3 : 0 };
 }
 
 const SVC_DISPLAY = {
@@ -1489,7 +1488,7 @@ function intercityLineSymbol(g, st, tn, ttn, cl) {
   const fb = SVC_COLOR[st] || '#a78bfa';
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };
   const { weight, offset } = trackStyle(p, 2.5);
-  const { clWeight, clOffset } = centerlineStyle(p);
+  const { clWeight, clOffset } = centerlineStyle(weight, offset);
   const op = lineOpacity(g);
   const layers = [];
   if (clWeight > 0) layers.push(stroke({ color: '#ffffff', width: clWeight, opacity: op,
@@ -1506,7 +1505,7 @@ function natLineSymbol(g, st, tn, ttn, cl, part = 'main') {
   const color = natColor(st);
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };   // single track of a double-track corridor → offset left
   const { weight, offset } = trackStyle(p, 2);
-  const { clWeight, clOffset } = centerlineStyle(p);
+  const { clWeight, clOffset } = centerlineStyle(weight, offset);
   const dash = lineDash(g), op = lineOpacity(g);
   if (part === 'cl') {
     if (cl === 'none' || !(clWeight > 0)) return null;
