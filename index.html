@@ -1484,17 +1484,22 @@ function cityLineSymbol(g, st) {
 
 // Regional lines (same as the ArcGIS Online symbology): the wide coloured stroke is always solid;
 // the thin white centreline is solid ('solid') or dashed 5 5 pt ('dash') — see the cl code in renderIntercityLines
-function intercityLineSymbol(g, st, tn, ttn, cl) {
+// part 'main' = the coloured stroke (L.intercitylines); part 'cl' = the white centreline alone (INT_CL, a layer drawn
+// above every regional colour line, so a neighbouring segment's colour can't cover the white at segment ends —
+// what symbol layer drawing does in ArcGIS Pro; HZ 2026-12-13)
+function intercityLineSymbol(g, st, tn, ttn, cl, part = 'main') {
   const fb = SVC_COLOR[st] || '#a78bfa';
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };
   const { weight, offset } = trackStyle(p, 2.5);
   const { clWeight, clOffset } = centerlineStyle(weight, offset);
   const op = lineOpacity(g);
-  const layers = [];
-  if (clWeight > 0) layers.push(stroke({ color: '#ffffff', width: clWeight, opacity: op,
-    dash: cl === 'dash' ? '5 5' : null, dashPt: true, offset: offset + clOffset }));
-  layers.push(stroke({ color: fb, width: weight, opacity: op, offset, name: 'main' }));
-  return cimLine(layers, useLineColor ? colorOverride(fb, op) : null);
+  if (part === 'cl') {
+    if (!(clWeight > 0)) return null;
+    return cimLine([stroke({ color: '#ffffff', width: clWeight, opacity: op,
+      dash: cl === 'dash' ? '5 5' : null, dashPt: true, offset: offset + clOffset })]);
+  }
+  return cimLine([stroke({ color: fb, width: weight, opacity: op, offset, name: 'main' })],
+                 useLineColor ? colorOverride(fb, op) : null);
 }
 
 // National lines are drawn as two stacked layers, like symbol layer drawing in ArcGIS Pro
@@ -1706,11 +1711,14 @@ function natAux(title, definitionExpression) {
 // Only fetches the features it can draw (those with regional service)
 const NAT_CL   = natAux('natlines-cl', 'Regional_StartDate IS NOT NULL');   // white regional-service centrelines (top)
 const NAT_AUX  = [NAT_CL];
+// Regional lines' white centrelines, drawn above all regional colour lines (see intercityLineSymbol)
+const INT_CL = new FeatureLayer({ url: `${BASE}/36`, outFields: ['*'], popupEnabled: false, labelsVisible: false,
+                                  visible: false, title: 'intercitylines-cl' });
 // Within the coloured layer, high-speed (blue) draws above conventional (red): ascending → 0 on top
 L.natlines.orderBy = [{ valueExpression: "IIf($feature.ServiceType == 'Regional Passenger Rail', 0, 1)", order: 'ascending' }];
 
 // Same stacking as the Leaflet canvas after the first pan/zoom
-map.addMany([L.natlines, NAT_CL, L.lines, L.intercitylines, L.natstations, L.intercitystations, L.stations]);
+map.addMany([L.natlines, NAT_CL, L.lines, L.intercitylines, INT_CL, L.natstations, L.intercitystations, L.stations]);
 
 const view = new MapView({
   container: 'map',
@@ -1766,6 +1774,8 @@ const currentZoom = () => Math.round(view.zoom);
 function applyVisibility() {
   for (const k in L) L[k].visible = ready[k] && layerOn(k);
   NAT_AUX.forEach(l => { l.visible = L.natlines.visible; });
+  INT_CL.visible = L.intercitylines.visible;
+  INT_CL.minScale = L.intercitylines.minScale; INT_CL.maxScale = L.intercitylines.maxScale;
   applyMapEffects();
 }
 // Map highlight for the stats selections (province picks, narrowed design speed): features that match keep
@@ -1811,6 +1821,7 @@ async function applyMapEffects() {
     [L.natlines, nat], [NAT_CL, nat],
     [L.natstations, filt(mapSpeedOnly ? '1=0' : provWhere(L.natstations))],
     ...['lines', 'stations', 'intercitylines', 'intercitystations'].map(k => [L[k], filt(mapSpeedOnly ? '1=0' : '')]),
+    [INT_CL, filt(mapSpeedOnly ? '1=0' : '')],
   ]);
   for (const [layer, filter] of want) {
     if (!layer.loaded) continue;                       // applied again by applyVisibility once it loads
@@ -1853,14 +1864,17 @@ var clc = 'dash';
 if (!IsEmpty(oiu) && oiu > NOWD) { clc = 'dash'; }
 else if (g == '运营中') { clc = 'solid'; }
 return g + '|' + sv($feature.ServiceType) + '|' + sv($feature.TrackNumber) + '|' + sv($feature.TotalTrackNumber) + '|' + clc;`;
-  const seen = new Set(), infos = [];
+  const seen = new Set(), infos = [], clInfos = [];
   for (const g of GROUPS) for (const c of meta.icCombos) for (const cl of ['solid', 'dash']) {
     const key = `${g}|${sv(c.ServiceType)}|${sv(c.TrackNumber)}|${sv(c.TotalTrackNumber)}|${cl}`;
     if (seen.has(key)) continue;
     seen.add(key);
     infos.push({ value: key, symbol: intercityLineSymbol(g, c.ServiceType, c.TrackNumber, c.TotalTrackNumber, cl) });
+    const cls = intercityLineSymbol(g, c.ServiceType, c.TrackNumber, c.TotalTrackNumber, cl, 'cl');
+    if (cls) clInfos.push({ value: key, symbol: cls });
   }
   L.intercitylines.renderer = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: infos };
+  INT_CL.renderer = { type: 'unique-value', valueExpression: expr, uniqueValueInfos: clInfos };
 }
 
 function renderNatLines() {
@@ -2538,6 +2552,7 @@ function toggleUrbanOnly() {
   if (urbanOnly) showBetaNotice();
   L.lines.minScale          = urbanOnly ? 0 : minScaleFor(8);   // whole-country view while in urban-only mode
   L.intercitylines.minScale = urbanOnly ? 0 : minScaleFor(7);
+  INT_CL.minScale = L.intercitylines.minScale;
   document.getElementById('timeBtn').classList.toggle('active', urbanOnly);
   document.getElementById('tog-urbanonly').classList.toggle('on', urbanOnly);
   // Grey out the national / metro-area controls while they are overridden
@@ -2922,6 +2937,7 @@ function showLineOfDay() {
     if (!b) return;
     const it = otdItems[Number(b.dataset.i)];
     close();
+    if (urbanOnly) toggleUrbanOnly();   // leave 时间轴 so every layer is shown again (HZ, 2026-12-13)
     try {
       const r = await it.layer.queryExtent({ objectIds: it.oids });
       if (r.count) await view.goTo(r.extent.expand(1.15), { duration: 600 });
