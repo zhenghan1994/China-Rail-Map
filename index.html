@@ -2879,8 +2879,15 @@ document.addEventListener('click', e => {
 // One item per line name within its system (national: per name) and opening year.
 // A map button (top-left) shows the count and opens a card; clicking an item zooms to it and flashes it.
 let otdItems = null;
+// "Today" for Line of the Day is always Beijing time (UTC+8, no DST), whatever the visitor's device is set to
+// (HZ, 2026-12-15). Opening dates are calendar dates (DateOnly), so only the month and day are compared.
+function beijingToday() {
+  const b = new Date(Date.now() + 8 * 3600 * 1000);
+  return { y: b.getUTCFullYear(), m: b.getUTCMonth(), d: b.getUTCDate() };
+}
 async function loadLineOfDay() {
-  const now = new Date(), m = now.getMonth(), d = now.getDate(), y = now.getFullYear();
+  const { m, d, y } = beijingToday();
+  const todayMs = new Date(y, m, d).getTime();   // Beijing's date, in the same form as toMs gives DateOnly values
   const sets = [[L.lines, 'tag-city', 'sr-tag-city'], [L.intercitylines, 'tag-int', 'sr-tag-int'], [L.natlines, 'tag-nat', 'sr-tag-nat']];
   const items = new globalThis.Map();
   for (const [layer, tagKey, cls] of sets) {
@@ -2896,7 +2903,7 @@ async function loadLineOfDay() {
       if (!name || /联络线/.test(name)) continue;
       if (tf && SVC_DEFAULT_OFF.has(a[tf])) continue;   // no BRT or heritage streetcar (HZ, 2026-12-13)
       const closed = cf ? toMs(a[cf]) : null;
-      if ((closed != null && closed <= now.getTime()) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
+      if ((closed != null && closed <= todayMs) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
       for (const [f, ev] of [[of, 'open']]) {
         const t = f ? toMs(a[f]) : null;
         if (t == null) continue;
@@ -2916,13 +2923,13 @@ async function loadLineOfDay() {
 }
 function showLineOfDay() {
   if (!otdItems || document.querySelector('.otd-dlg')) return;
-  const y = new Date().getFullYear();
+  const { y } = beijingToday();
   const ago = yr => yr === y ? T('otd-today') : (y - yr === 1 ? T('otd-ago1') : T('otd-ago').replace('{n}', y - yr));
   const dlg = document.createElement('div');
   dlg.className = 'beta-dlg otd-dlg';
   dlg.setAttribute('role', 'dialog');
   dlg.innerHTML = `<div class="beta-dlg-box otd-box">
-    <div class="otd-head"><b>${esc(T('otd-title'))}</b> <span class="otd-date">${esc(new Date().toLocaleDateString(lang === 'en' ? 'en-US' : 'zh-CN', { month: 'long', day: 'numeric' }))}</span>
+    <div class="otd-head"><b>${esc(T('otd-title'))}</b> <span class="otd-date">${esc(new Date().toLocaleDateString(lang === 'en' ? 'en-US' : 'zh-CN', { month: 'long', day: 'numeric', timeZone: 'Asia/Shanghai' }))}</span>
       <button class="otd-x" aria-label="${esc(T('close'))}">×</button></div>
     <div class="otd-list">${otdItems.map((it, i) => `<button class="otd-item" data-i="${i}">
       <span class="otd-yr">${it.year}<small>${esc(ago(it.year))}</small></span>
