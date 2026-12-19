@@ -2891,8 +2891,8 @@ function beijingToday() {
 // part (e.g. 深圳轨道交通20号线(福永线) = 深圳轨道交通20号线) within its SystemLocation; history covers every
 // feature of the line, closed or not, any service type.
 //  first   — no earlier section of the line opened before this date                  → 开通
-//  rebuild — a section of the line closed on this date or up to 30 days before, and this is the first opening
-//            since that closure → 改造后开通 (线路调整 when closed the same day), with the line's first-opening
+//  rebuild — a section of the line closed on this date or up to 30 days before, this is the first opening since
+//            that closure, and the new section has no section name of its own → 改造后开通 (线路调整 when closed the same day), with the line's first-opening
 //            month and, if the closed section had another service type, 原<service>
 //  ext     — anything else (the line was already running)                            → <kind>开通 / 延伸段开通,
 //            kind = FullName (metro) / SegmentName (regional) without brackets and without the line name
@@ -2955,7 +2955,7 @@ async function loadLineOfDay() {
       if (!h.opens.some(o => o < D - half)) { it.type = 'first'; continue; }
       const rb = h.closes.filter(x => x.c <= D + half && D - x.c <= OTD_REBUILD_DAYS * OTD_DAY + half &&
         !h.opens.some(o => o >= x.c - half && o < D - half));       // D is the first opening since that closure
-      if (rb.length) {
+      if (rb.length && !it.kinds.size) {   // a named section (e.g. 东延伸) is shown as that, even next to a closure (HZ, 2026-12-19)
         it.type = rb.some(x => Math.abs(D - x.c) < half) ? 'adjust' : 'rebuild';
         const prev = rb.map(x => x.svc).find(v => v && v !== it.svc);
         it.prevSvc = prev || null;
