@@ -796,7 +796,7 @@ const STRINGS = {
     linecolor: '线路配色',
     urbanonly: '时间轴',
     'ts-beta': '时间轴为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定', 'close': '关闭',
-    'otd-title': '历史上的今天', 'otd-open': '开通', 'otd-close': '停运', 'otd-ago': '{n}年前', 'otd-ago1': '1年前', 'otd-today': '今天',
+    'otd-title': '历史上的今天', 'otd-open': '开通', 'otd-ext': '延伸段开通', 'otd-ext-k': '{k}开通', 'otd-rebuild': '改造后开通', 'otd-adjust': '线路调整', 'otd-first': '首通{d}', 'otd-was': '原{s}', 'otd-close': '停运', 'otd-ago': '{n}年前', 'otd-ago1': '1年前', 'otd-today': '今天',
     reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
@@ -871,7 +871,7 @@ const STRINGS = {
     linecolor: 'Line colors',
     urbanonly: 'Time Series',
     'ts-beta': 'Time Series is in beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.', 'ok': 'OK', 'close': 'Close',
-    'otd-title': 'Line of the Day', 'otd-open': 'Opened', 'otd-close': 'Closed', 'otd-ago': '{n} years ago', 'otd-ago1': '1 year ago', 'otd-today': 'Today',
+    'otd-title': 'Line of the Day', 'otd-open': 'Opened', 'otd-ext': 'Extension opened', 'otd-ext-k': '{k} opened', 'otd-rebuild': 'Reopened after rebuild', 'otd-adjust': 'Line restructured', 'otd-first': 'first opened {d}', 'otd-was': 'was {s}', 'otd-close': 'Closed', 'otd-ago': '{n} years ago', 'otd-ago1': '1 year ago', 'otd-today': 'Today',
     reset: 'Reset filters',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
@@ -2887,6 +2887,18 @@ function beijingToday() {
   const b = new Date(Date.now() + 8 * 3600 * 1000);
   return { y: b.getUTCFullYear(), m: b.getUTCMonth(), d: b.getUTCDate() };
 }
+// Each opening is classified against the same line's history (HZ, 2026-12-19). A line = Name without its bracket
+// part (e.g. 深圳轨道交通20号线(福永线) = 深圳轨道交通20号线) within its SystemLocation; history covers every
+// feature of the line, closed or not, any service type.
+//  first   — no earlier section of the line opened before this date                  → 开通
+//  rebuild — a section of the line closed on this date or up to 30 days before, and this is the first opening
+//            since that closure → 改造后开通 (线路调整 when closed the same day), with the line's first-opening
+//            month and, if the closed section had another service type, 原<service>
+//  ext     — anything else (the line was already running)                            → <kind>开通 / 延伸段开通,
+//            kind = FullName (metro) / SegmentName (regional) without brackets and without the line name
+const OTD_BRK = /\s*[（(][^）)]*[）)]\s*/g;
+const otdBase = n => String(n).replace(OTD_BRK, '').trim();
+const OTD_DAY = 86400000, OTD_REBUILD_DAYS = 30;
 async function loadLineOfDay() {
   const { m, d, y } = beijingToday();
   const todayMs = new Date(y, m, d).getTime();   // Beijing's date, in the same form as toMs gives DateOnly values
@@ -2897,32 +2909,77 @@ async function loadLineOfDay() {
     try { await layer.when(); } catch { continue; }
     const nf = findField(layer, 'Name'), of = findField(layer, 'OpenDate'), cf = findField(layer, 'CloseDate');
     const sf = findField(layer, 'Status'), tf = findField(layer, 'ServiceType');
-    const gf = layer === L.natlines ? null : findField(layer, 'SystemLocation');
+    const gf = findField(layer, 'SystemLocation');
+    const ff = findField(layer, 'FullName') || findField(layer, 'SegmentName');
     if (!nf || !of) continue;
-    const rows = await queryAll(layer, { where: `${of} IS NOT NULL`,
-      outFields: [layer.objectIdField, nf, of, cf, sf, gf, tf].filter(Boolean) });
+    const rows = await queryAll(layer, { where: '1=1',
+      outFields: [layer.objectIdField, nf, of, cf, sf, gf, tf, ff].filter(Boolean) });
+    // history per line
+    const hist = new globalThis.Map();
+    for (const a of rows) {
+      if (!a[nf] || /联络线/.test(a[nf])) continue;
+      const k = otdBase(a[nf]) + '|' + (gf ? (a[gf] || '') : '');
+      if (!hist.has(k)) hist.set(k, { opens: [], closes: [] });
+      const h = hist.get(k), o = toMs(a[of]), c = cf ? toMs(a[cf]) : null;
+      if (o != null) h.opens.push(o);
+      if (c != null) h.closes.push({ c, svc: tf ? a[tf] : null });
+    }
+    // today's openings of lines still on the map
     for (const a of rows) {
       const name = a[nf];
       if (!name || /联络线/.test(name)) continue;
       if (tf && SVC_DEFAULT_OFF.has(a[tf])) continue;   // no BRT or heritage streetcar (HZ, 2026-12-13)
       const closed = cf ? toMs(a[cf]) : null;
       if ((closed != null && closed <= todayMs) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
-      for (const [f, ev] of [[of, 'open']]) {
-        const t = f ? toMs(a[f]) : null;
-        if (t == null) continue;
-        const dt = new Date(t);
-        if (dt.getMonth() !== m || dt.getDate() !== d || dt.getFullYear() > y) continue;
-        const grp = gf ? (a[gf] || '') : '';
-        const key = [tagKey, name, grp, ev, dt.getFullYear()].join('|');
-        if (!items.has(key)) items.set(key, { layer, tagKey, cls, name, grp, ev, year: dt.getFullYear(), oids: [] });
-        items.get(key).oids.push(a[layer.objectIdField]);
+      const t = toMs(a[of]);
+      if (t == null) continue;
+      const dt = new Date(t);
+      if (dt.getMonth() !== m || dt.getDate() !== d || dt.getFullYear() > y) continue;
+      const base = otdBase(name), grp = gf ? (a[gf] || '') : '';
+      const key = [tagKey, base, grp, dt.getFullYear()].join('|');
+      if (!items.has(key)) items.set(key, { layer, tagKey, cls, name, grp, hkey: base + '|' + grp, base,
+        date: t, year: dt.getFullYear(), svc: tf ? a[tf] : null, kinds: new Set(), oids: [] });
+      const it = items.get(key);
+      it.oids.push(a[layer.objectIdField]);
+      if (ff && a[ff]) {                                   // kind of extension, from the section's full name
+        let k = String(a[ff]).replace(OTD_BRK, '').trim();
+        for (const pre of [name, base]) if (k.startsWith(pre)) k = k.slice(pre.length).trim();
+        if (k && k !== base) it.kinds.add(k);
       }
+    }
+    // classify
+    for (const it of items.values()) {
+      if (it.layer !== layer) continue;
+      const h = hist.get(it.hkey) || { opens: [], closes: [] }, D = it.date, half = OTD_DAY / 2;
+      it.first = Math.min(D, ...h.opens);
+      if (!h.opens.some(o => o < D - half)) { it.type = 'first'; continue; }
+      const rb = h.closes.filter(x => x.c <= D + half && D - x.c <= OTD_REBUILD_DAYS * OTD_DAY + half &&
+        !h.opens.some(o => o >= x.c - half && o < D - half));       // D is the first opening since that closure
+      if (rb.length) {
+        it.type = rb.some(x => Math.abs(D - x.c) < half) ? 'adjust' : 'rebuild';
+        const prev = rb.map(x => x.svc).find(v => v && v !== it.svc);
+        it.prevSvc = prev || null;
+      } else it.type = 'ext';
     }
   }
   otdItems = [...items.values()].sort((a, b) => b.year - a.year || a.name.localeCompare(b.name, 'zh'));
   const btn = document.getElementById('otdBtn');
   btn.hidden = !otdItems.length;
   btn.querySelector('.otd-count').textContent = otdItems.length;
+}
+function otdSub(it) {
+  const svcName = t => lang === 'zh' ? (SVC_DISPLAY[t] || t) : (STRINGS.en.svc[t] || t);
+  const parts = [];
+  if (it.type === 'ext') parts.push(it.kinds.size ? T('otd-ext-k').replace('{k}', [...it.kinds].join('、')) : T('otd-ext'));
+  else if (it.type === 'rebuild' || it.type === 'adjust') {
+    const f = new Date(it.first);
+    const fd = lang === 'zh' ? `${f.getFullYear()}年${f.getMonth() + 1}月`
+                             : f.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    parts.push(T(it.type === 'adjust' ? 'otd-adjust' : 'otd-rebuild'),
+      T('otd-first').replace('{d}', fd) + (it.prevSvc ? ` (${T('otd-was').replace('{s}', svcName(it.prevSvc))})` : ''));
+  } else parts.push(T('otd-open'));
+  if (it.grp) parts.push(it.grp);
+  return parts.join(' · ');
 }
 function showLineOfDay() {
   if (!otdItems || document.querySelector('.otd-dlg')) return;
@@ -2937,7 +2994,7 @@ function showLineOfDay() {
     <div class="otd-list">${otdItems.map((it, i) => `<button class="otd-item" data-i="${i}">
       <span class="otd-yr">${it.year}<small>${esc(ago(it.year))}</small></span>
       <span class="otd-main"><span class="otd-name">${esc(it.name)}<span class="sr-tag ${it.cls}">${esc(T(it.tagKey))}</span></span>
-        <span class="otd-sub">${esc([T(it.ev === 'open' ? 'otd-open' : 'otd-close'), it.grp].filter(Boolean).join(' · '))}</span></span>
+        <span class="otd-sub">${esc(otdSub(it))}</span></span>
     </button>`).join('')}</div></div>`;
   const close = () => { dlg.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if (e.key === 'Escape') close(); };
