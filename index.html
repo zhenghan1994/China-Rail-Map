@@ -1421,15 +1421,17 @@ function rgba(hex, a = 1) {
 
 function stroke({ color, width, opacity = 1, dash = null, dashPt = false, offset = 0, butt = false, name }) {
   const effects = [];
-  if (dash) effects.push({
-    type: 'CIMGeometricEffectDashes',
-    dashTemplate: dash.trim().split(/\s+/).map(v => Number(v) * (dashPt ? 1 : PX)),
-    lineDashEnding: 'NoConstraint',
-  });
+  // Offset the whole line first, then cut it into dashes, so every dash lies on one smooth offset path
+  // (dashing first and offsetting each dash on its own made dashes look tilted; HZ 2026-12-18)
   if (offset) effects.push({
     type: 'CIMGeometricEffectOffset',
     method: 'Square', option: 'Fast',
     offset: OFFSET_SIGN * offset * PX,
+  });
+  if (dash) effects.push({
+    type: 'CIMGeometricEffectDashes',
+    dashTemplate: dash.trim().split(/\s+/).map(v => Number(v) * (dashPt ? 1 : PX)),
+    lineDashEnding: 'NoConstraint',
   });
   const flat = dash || butt;
   const s = {
