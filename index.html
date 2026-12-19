@@ -2888,7 +2888,8 @@ function beijingToday() {
 async function loadLineOfDay() {
   const { m, d, y } = beijingToday();
   const todayMs = new Date(y, m, d).getTime();   // Beijing's date, in the same form as toMs gives DateOnly values
-  const sets = [[L.lines, 'tag-city', 'sr-tag-city'], [L.intercitylines, 'tag-int', 'sr-tag-int'], [L.natlines, 'tag-nat', 'sr-tag-nat']];
+  // Metro and regional lines only; national rail left out (HZ, 2026-12-18)
+  const sets = [[L.lines, 'tag-city', 'sr-tag-city'], [L.intercitylines, 'tag-int', 'sr-tag-int']];
   const items = new globalThis.Map();
   for (const [layer, tagKey, cls] of sets) {
     try { await layer.when(); } catch { continue; }
