@@ -1022,20 +1022,23 @@ function cityLineWeight(serviceType) {
   return CITY_LINE_WEIGHT[serviceType] ?? 3;
 }
 
-// Double-width lines (2+ tracks, or TrackNumber 0) are DOUBLE_W wide on both regional and national lines (HZ, 2026-12-18)
-const DOUBLE_W = 4;
 function trackStyle(p, base) {
   const tn  = p.TrackNumber      != null ? Number(p.TrackNumber)      : null;
   const ttn = p.TotalTrackNumber != null ? Number(p.TotalTrackNumber) : null;
   if (tn === 1 && ttn === 1)               return { weight: base, offset: 0 };
   if (tn != null && ttn === 2 * tn)        return { weight: base, offset: -(base * 0.5) };
-  if (tn === 0 || (tn != null && tn >= 2)) return { weight: DOUBLE_W, offset: 0 };
+  if (tn === 0 || (tn != null && tn >= 2)) return { weight: base * 2, offset: 0 };
   return { weight: base, offset: 0 };
 }
-// White centreline (HZ, 2026-12-18): 2 on double-width lines, 1 on single-track lines (incl. 1 track of a 2-track
-// corridor). Centred, except on half-corridor lines, where its outer side lines up with the coloured line's inner side.
+// White centreline (HZ, 2026-12-13; matches the Pro Width1 / Offset2 expressions): one third of the coloured line's
+// width. Centred on it, except on a half-corridor line (1 of 2, 2 of 4 — trackStyle shifts those to one side), where it
+// runs along the coloured line's inner edge, the side toward the corridor's middle. clOffset is relative to the
+// coloured line's own offset.
+// At least 1 px wide (HZ, 2026-12-18): a thinner dashed line can't sit on whole pixels and its dashes look tilted.
+const CL_MIN = 1;
 function centerlineStyle(weight, offset) {
-  const clWeight = weight >= DOUBLE_W ? 2 : 1;
+  const clWeight = Math.max(CL_MIN, weight / 3);
+  // inner edge: the white line's outer side lines up with the coloured line's inner side
   return { clWeight, clOffset: offset ? -Math.sign(offset) * (weight - clWeight) / 2 : 0 };
 }
 
