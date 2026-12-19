@@ -1491,7 +1491,7 @@ function cityLineSymbol(g, st) {
 function intercityLineSymbol(g, st, tn, ttn, cl, part = 'main') {
   const fb = SVC_COLOR[st] || '#a78bfa';
   const p = { TrackNumber: tn, TotalTrackNumber: ttn };
-  const { weight, offset } = trackStyle(p, 2);   // single track 2, same as national (HZ, 2026-12-18)
+  const { weight, offset } = trackStyle(p, 2.5);
   const { clWeight, clOffset } = centerlineStyle(weight, offset);
   const op = lineOpacity(g);
   if (part === 'cl') {
