@@ -1034,8 +1034,12 @@ function trackStyle(p, base) {
 // width. Centred on it, except on a half-corridor line (1 of 2, 2 of 4 — trackStyle shifts those to one side), where it
 // runs along the coloured line's inner edge, the side toward the corridor's middle. clOffset is relative to the
 // coloured line's own offset.
+// At least 1 px wide (HZ, 2026-12-18): a thinner dashed line can't sit on whole pixels and its dashes look tilted.
+const CL_MIN = 1;
 function centerlineStyle(weight, offset) {
-  return { clWeight: weight / 3, clOffset: offset ? -Math.sign(offset) * weight / 3 : 0 };
+  const clWeight = Math.max(CL_MIN, weight / 3);
+  // inner edge: the white line's outer side lines up with the coloured line's inner side
+  return { clWeight, clOffset: offset ? -Math.sign(offset) * (weight - clWeight) / 2 : 0 };
 }
 
 const SVC_DISPLAY = {
