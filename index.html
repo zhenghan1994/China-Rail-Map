@@ -445,6 +445,8 @@ header {
 .otd-box { width: min(420px, calc(100% - 32px)); max-height: 70vh; max-height: 70dvh; display: flex; flex-direction: column; padding: 14px 0 6px; }
 .otd-head { padding: 0 16px 10px; border-bottom: 1px solid var(--border2); position: relative; }
 .otd-date { color: var(--muted2); font-size: 12px; margin-left: 6px; }
+.otd-copy { position: absolute; right: 38px; top: -2px; border: 1px solid var(--border2); background: var(--panel2); color: var(--text); font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 4px; cursor: pointer; }
+.otd-copy:hover { border-color: var(--accent); }
 .otd-x { position: absolute; right: 10px; top: -4px; border: none; background: none; color: var(--muted2); font-size: 20px; cursor: pointer; }
 .otd-list { overflow-y: auto; }
 .otd-item { display: flex; gap: 12px; width: 100%; text-align: left; padding: 8px 16px; border: none; border-bottom: 1px solid var(--border2); background: none; color: var(--text); font: inherit; cursor: pointer; }
@@ -796,7 +798,7 @@ const STRINGS = {
     linecolor: '线路配色',
     urbanonly: '时间轴',
     'ts-beta': '时间轴为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定', 'close': '关闭',
-    'otd-title': '历史上的今天', 'otd-open': '开通', 'otd-ext': '延伸段开通', 'otd-ext-k': '{k}开通', 'otd-rebuild': '改造后开通', 'otd-adjust': '线路调整', 'otd-first': '首通{d}', 'otd-was': '原{s}', 'otd-close': '停运', 'otd-ago': '{n}年前', 'otd-ago1': '1年前', 'otd-today': '今天',
+    'otd-title': '历史上的今天', 'otd-open': '开通', 'otd-ext': '延伸段开通', 'otd-ext-k': '{k}开通', 'otd-rebuild': '改造后开通', 'otd-adjust': '线路调整', 'otd-first': '首通{d}', 'otd-was': '原{s}', 'otd-close': '停运', 'otd-ago': '{n}年前', 'otd-ago1': '1年前', 'otd-today': '今天', 'otd-copy': '复制为图片', 'otd-copied': '已复制', 'otd-saved': '已保存图片', 'otd-copy-fail': '复制失败',
     reset: '重置筛选',
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
@@ -871,7 +873,7 @@ const STRINGS = {
     linecolor: 'Line colors',
     urbanonly: 'Time Series',
     'ts-beta': 'Time Series is in beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.', 'ok': 'OK', 'close': 'Close',
-    'otd-title': 'Line of the Day', 'otd-open': 'Opened', 'otd-ext': 'Extension opened', 'otd-ext-k': '{k} opened', 'otd-rebuild': 'Reopened after rebuild', 'otd-adjust': 'Line restructured', 'otd-first': 'first opened {d}', 'otd-was': 'was {s}', 'otd-close': 'Closed', 'otd-ago': '{n} years ago', 'otd-ago1': '1 year ago', 'otd-today': 'Today',
+    'otd-title': 'Line of the Day', 'otd-open': 'Opened', 'otd-ext': 'Extension opened', 'otd-ext-k': '{k} opened', 'otd-rebuild': 'Reopened after rebuild', 'otd-adjust': 'Line restructured', 'otd-first': 'first opened {d}', 'otd-was': 'was {s}', 'otd-close': 'Closed', 'otd-ago': '{n} years ago', 'otd-ago1': '1 year ago', 'otd-today': 'Today', 'otd-copy': 'Copy as image', 'otd-copied': 'Copied', 'otd-saved': 'Image saved', 'otd-copy-fail': 'Copy failed',
     reset: 'Reset filters',
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
@@ -2990,6 +2992,7 @@ function showLineOfDay() {
   dlg.setAttribute('role', 'dialog');
   dlg.innerHTML = `<div class="beta-dlg-box otd-box">
     <div class="otd-head"><b>${esc(T('otd-title'))}</b> <span class="otd-date">${esc(new Date().toLocaleDateString(lang === 'en' ? 'en-US' : 'zh-CN', { month: 'long', day: 'numeric', timeZone: 'Asia/Shanghai' }))}</span>
+      <button class="otd-copy">${esc(T('otd-copy'))}</button>
       <button class="otd-x" aria-label="${esc(T('close'))}">×</button></div>
     <div class="otd-list">${otdItems.map((it, i) => `<button class="otd-item" data-i="${i}">
       <span class="otd-yr">${it.year}<small>${esc(ago(it.year))}</small></span>
@@ -3000,6 +3003,8 @@ function showLineOfDay() {
   const onKey = e => { if (e.key === 'Escape') close(); };
   dlg.addEventListener('click', async e => {
     if (e.target === dlg || e.target.closest('.otd-x')) return close();
+    const cb = e.target.closest('.otd-copy');
+    if (cb) return copyLineOfDayImage(dlg, cb);
     const b = e.target.closest('.otd-item');
     if (!b) return;
     const it = otdItems[Number(b.dataset.i)];
@@ -3013,6 +3018,83 @@ function showLineOfDay() {
   });
   document.addEventListener('keydown', onKey);
   document.body.appendChild(dlg);
+}
+
+// Line of the Day → PNG drawn on a canvas from the open card (colours and fonts read from the live dialog).
+function lineOfDayCanvas(dlg) {
+  const box = dlg.querySelector('.otd-box'), cs = el => getComputedStyle(el);
+  const font = cs(box).fontFamily, bg = cs(box).backgroundColor, text = cs(box).color;
+  const muted = cs(dlg.querySelector('.otd-date')).color, line = cs(dlg.querySelector('.otd-head')).borderBottomColor;
+  const W = 420, P = 16, S = Math.max(2, Math.ceil(window.devicePixelRatio || 1));
+  const items = [...dlg.querySelectorAll('.otd-item')].map(b => {
+    const tag = b.querySelector('.sr-tag'), t = cs(tag);
+    return { yr: b.querySelector('.otd-yr').firstChild.textContent, ago: b.querySelector('.otd-yr small').textContent,
+      name: b.querySelector('.otd-name').firstChild.textContent, tag: tag.textContent,
+      tagBg: t.backgroundColor, tagFg: t.color, tagBd: t.borderTopColor, sub: b.querySelector('.otd-sub').textContent };
+  });
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  const f = (w, px) => `${w} ${px}px ${font}`;
+  const wrap = (str, px, w, maxW) => {          // split into lines that fit maxW
+    x.font = f(w, px); const out = []; let cur = '';
+    for (const ch of str) { if (x.measureText(cur + ch).width > maxW && cur) { out.push(cur); cur = ch; } else cur += ch; }
+    if (cur) out.push(cur); return out;
+  };
+  const colX = P + 64, colW = W - colX - P;
+  const lay = items.map(it => {
+    x.font = f(600, 14); const tagW = (x.font = f(400, 10), x.measureText(it.tag).width + 10);
+    const name = wrap(it.name, 14, 600, colW - tagW - 6), sub = wrap(it.sub, 11, 400, colW);
+    return { it, name, sub, tagW, h: 10 + name.length * 19 + sub.length * 15 + 10 };
+  });
+  const headH = 44, footH = 30, H = headH + lay.reduce((a, l) => a + l.h, 0) + footH;
+  c.width = W * S; c.height = H * S; x.scale(S, S); x.textBaseline = 'alphabetic';
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  x.fillStyle = text; x.font = f(700, 15); x.fillText(T('otd-title'), P, 27);
+  const tw = x.measureText(T('otd-title')).width;
+  x.fillStyle = muted; x.font = f(400, 12); x.fillText(dlg.querySelector('.otd-date').textContent, P + tw + 8, 27);
+  const rule = yy => { x.fillStyle = line; x.fillRect(0, yy, W, 1); };
+  rule(headH - 1);
+  let yy = headH;
+  for (const l of lay) {
+    const { it } = l;
+    x.fillStyle = text; x.font = f(600, 14); x.fillText(it.yr, P, yy + 24);
+    x.fillStyle = muted; x.font = f(400, 10); x.fillText(it.ago, P, yy + 38);
+    let ly = yy + 24;
+    l.name.forEach((s2, i) => { x.fillStyle = text; x.font = f(600, 14); x.fillText(s2, colX, ly);
+      if (i === l.name.length - 1) {                 // tag pill after the last name line
+        const tx = colX + x.measureText(s2).width + 6, ty = ly - 12;
+        x.fillStyle = bg; x.fillRect(tx, ty, l.tagW, 15);
+        x.fillStyle = it.tagBg; x.fillRect(tx, ty, l.tagW, 15);
+        x.strokeStyle = it.tagBd; x.lineWidth = 1; x.strokeRect(tx + 0.5, ty + 0.5, l.tagW - 1, 14);
+        x.fillStyle = it.tagFg; x.font = f(400, 10); x.fillText(it.tag, tx + 5, ty + 11);
+      }
+      ly += 19; });
+    ly -= 2;
+    l.sub.forEach(s2 => { x.fillStyle = muted; x.font = f(400, 11); x.fillText(s2, colX, ly); ly += 15; });
+    yy += l.h; rule(yy - 1);
+  }
+  x.fillStyle = muted; x.font = f(400, 10);
+  x.fillText(location.host + location.pathname.replace(/index\.html$/, ''), P, H - 11);
+  return c;
+}
+
+async function copyLineOfDayImage(dlg, btn) {
+  const say = k => { btn.textContent = T(k); setTimeout(() => { if (btn.isConnected) btn.textContent = T('otd-copy'); }, 1600); };
+  const canvas = lineOfDayCanvas(dlg);
+  const blobP = new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('toBlob failed')), 'image/png'));
+  // Safari needs the ClipboardItem made straight away in the click, with the blob still pending
+  try {
+    if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error('no clipboard image support');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobP })]);
+    return say('otd-copied');
+  } catch (err) { console.warn('copy image failed', err); }
+  try {                                          // fallback: share sheet (phones), else download
+    const { m, d } = beijingToday(), name = `line-of-the-day-${m + 1}-${d}.png`, blob = await blobP;
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    say('otd-saved');
+  } catch (err) { if (err?.name !== 'AbortError') { console.warn(err); say('otd-copy-fail'); } }
 }
 
 // ═════════════════════════════════════════════════════════
