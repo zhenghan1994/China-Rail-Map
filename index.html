@@ -971,8 +971,8 @@ function statusGroup(s) {
 function effectiveStatus(p) {
   const g = statusGroup(p.Status);
   if (g === '运营中' && p.OpenDate) {
-    const open = new Date(p.OpenDate).getTime();
-    if (!isNaN(open) && open > Date.now()) return '建设中';
+    const open = toMs(p.OpenDate);
+    if (open != null && open > bjNowMs()) return '建设中';
   }
   return g;
 }
@@ -990,9 +990,9 @@ function lineDash(g) {
 }
 
 function interurbanDash(p) {
-  const now = Date.now();
-  const openMs  = p.Regional_StartDate  ? new Date(p.Regional_StartDate).getTime()  : null;
-  const closeMs = p.Regional_EndDate ? new Date(p.Regional_EndDate).getTime() : null;
+  const now = bjNowMs();
+  const openMs  = toMs(p.Regional_StartDate);
+  const closeMs = toMs(p.Regional_EndDate);
   if (openMs != null) {
     const active = openMs <= now && (closeMs == null || closeMs > now);
     return active ? null : lineDash('建设中');
@@ -1002,9 +1002,9 @@ function interurbanDash(p) {
 
 // National-rail white centerline: 'none' | 'solid' | 'dash' (same rule as the Leaflet draw code)
 function natClCode(p) {
-  const now = Date.now();
-  const openMs  = p.Regional_StartDate  ? new Date(p.Regional_StartDate).getTime()  : null;
-  const closeMs = p.Regional_EndDate ? new Date(p.Regional_EndDate).getTime() : null;
+  const now = bjNowMs();
+  const openMs  = toMs(p.Regional_StartDate);
+  const closeMs = toMs(p.Regional_EndDate);
   const interurbanActive = openMs != null && (closeMs == null || closeMs > now);
   if (!interurbanActive) return 'none';
   return interurbanDash(p) ? 'dash' : 'solid';
@@ -1082,9 +1082,9 @@ function natSvcCategory(p) {
   const isRPR   = p.ServiceType === 'Regional Passenger Rail';
   const hasOpen = p.Regional_StartDate  != null && p.Regional_StartDate  !== '';
   const hasClose= p.Regional_EndDate != null && p.Regional_EndDate !== '';
-  const now     = Date.now();
-  const openMs  = hasOpen  ? new Date(p.Regional_StartDate).getTime()  : null;
-  const closeMs = hasClose ? new Date(p.Regional_EndDate).getTime() : null;
+  const now     = bjNowMs();
+  const openMs  = hasOpen  ? toMs(p.Regional_StartDate)  : null;
+  const closeMs = hasClose ? toMs(p.Regional_EndDate) : null;
   const active  = openMs != null && openMs <= now && (closeMs == null || closeMs > now);
   const planned = openMs != null && openMs >  now;
   if (isRPR) return active ? 'rpr-iu' : planned ? 'rpr-iu-pl' : 'rpr';
@@ -1343,7 +1343,7 @@ function eff() {
   var g = grp($feature.Status);
   if (g == '运营中' && HasKey($feature, 'OpenDate')) {
     var od = toD($feature.OpenDate);
-    if (!IsEmpty(od) && od > Now()) { return '建设中'; }
+    if (!IsEmpty(od) && od > bjNowA()) { return '建设中'; }
   }
   return g;
 }
@@ -1359,7 +1359,7 @@ function natCat() {
   var craw = $feature.Regional_EndDate;
   var o = toD($feature.Regional_StartDate);
   var c = toD(craw);
-  var n = Now();
+  var n = bjNowA();
   var closeOk = IsEmpty(craw) || (!IsEmpty(c) && c > n);
   var active = !IsEmpty(o) && o <= n && closeOk;
   var planned = !IsEmpty(o) && o > n;
@@ -1378,12 +1378,20 @@ function clCode() {
   var craw = $feature.Regional_EndDate;
   var o = toD(oraw);
   var c = toD(craw);
-  var n = Now();
+  var n = bjNowA();
   var closeOk = IsEmpty(craw) || (!IsEmpty(c) && c > n);
   if (!closeOk) { return 'none'; }
   return IIf(!IsEmpty(o) && o <= n, 'solid', 'dash');
 }
 `;
+
+// Arcade has no Beijing clock, so "now" is written into each expression when it is built, in the same
+// local-wall-clock form toD() gives DateOnly values (HZ, 2026-12-25: every current-date check uses Beijing time).
+// Renderers are rebuilt on every toggle; a page left open past Beijing midnight catches up on the next rebuild or reload.
+function arcBase() {
+  return `
+function bjNowA() { return Date(${bjNowMs()}); }` + ARC_BASE;
+}
 
 const ARC_HEX = `
 function hexOr(h, fb) {
@@ -1564,6 +1572,14 @@ function toMs(v) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
 }
+// "Now" is always Beijing time (UTC+8, no DST), whatever the visitor's device is set to (HZ, 2026-12-25).
+// bjNow() is a local Date carrying Beijing's wall-clock date and time, the same form toMs gives DateOnly values
+// (local midnight), so an opening date counts from Beijing midnight. Use it for every "today" / current-year check.
+function bjNow() {
+  const b = new Date(Date.now() + 8 * 3600 * 1000);
+  return new Date(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate(), b.getUTCHours(), b.getUTCMinutes(), b.getUTCSeconds());
+}
+function bjNowMs() { return bjNow().getTime(); }
 // Time-slider rule (Exclude National Rail mode), T = slider date:
 //  Planned (规划中) and abandoned (已停工) features follow their status toggles, which are off by default.
 //  WHEN it appears (dates): from OpenDate (or ConstructionStartDate) until CloseDate;
@@ -1842,7 +1858,7 @@ async function applyMapEffects() {
 // ═════════════════════════════════════════════════════════
 function renderCityLines() {
   if (!meta.cityTypes) return;
-  const expr = `${ARC_BASE}
+  const expr = `${arcBase()}
 ${statusOrTimeArcade('lines')}
 var st = $feature.ServiceType;
 if (!IsEmpty(st) && !Includes(VSVC, st)) { return null; }
@@ -1860,9 +1876,9 @@ function renderIntercityLines() {
   // else 运营中 → solid; else dashed. "Now" is the slider date while the time slider is on.
   // (远期规划 "4 6" / 远景规划 "1 10000" never apply here: those statuses are not drawn in this map.)
   const iu = icIUField;
-  const expr = `${ARC_BASE}
+  const expr = `${arcBase()}
 ${statusOrTimeArcade('intercitylines')}
-var NOWD = ${timeT == null ? 'Now()' : `Date(${timeT})`};
+var NOWD = ${timeT == null ? 'bjNowA()' : `Date(${timeT})`};
 var oiu = ${iu ? `toD($feature['${iu}'])` : 'null'};
 var clc = 'dash';
 if (!IsEmpty(oiu) && oiu > NOWD) { clc = 'dash'; }
@@ -1883,7 +1899,7 @@ return g + '|' + sv($feature.ServiceType) + '|' + sv($feature.TrackNumber) + '|'
 
 function renderNatLines() {
   if (!meta.natCombos) return;
-  const expr = `${ARC_BASE}${ARC_NAT}
+  const expr = `${arcBase()}${ARC_NAT}
 var VS = ${arr(visGroups())};
 var VCAT = ${arr(visNatCats())};
 var g = eff();
@@ -1911,7 +1927,7 @@ return g + '|' + sv($feature.ServiceType) + '|' + cat + '|' + sv($feature.TrackN
 
 function renderCityStations() {
   if (!meta.cityTypes) return;
-  const expr = `${ARC_BASE}
+  const expr = `${arcBase()}
 ${statusOrTimeArcade('stations')}
 var svc = $feature.Service;
 if (!IsEmpty(svc) && !Includes(VSVC, svc)) { return null; }
@@ -1924,7 +1940,7 @@ return g;`;
 
 function renderNatStations() {
   const z = currentZoom();
-  const expr = `${ARC_BASE}
+  const expr = `${arcBase()}
 var VS = ${arr(visGroups())};
 var g = eff();
 if (!Includes(VS, g)) { return null; }
@@ -1942,7 +1958,7 @@ return g + IIf(iu, '|iu', '|n');`;
 
 function renderIntercityStations() {
   const z = currentZoom();
-  const expr = `${ARC_BASE}
+  const expr = `${arcBase()}
 ${statusOrTimeArcade('intercitystations')}
 if (${z < 11 ? 'true' : 'false'} && g == '规划中') { return null; }
 return g;`;
@@ -2418,7 +2434,7 @@ const fmtYMD = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 const TIME_UNITS = ['year', 'quarter', 'month'];
 const PLAY_RATE  = { year: 700, quarter: 350, month: 150 };   // ms per step
 let timeUnit = 'year';
-let sliderNow = new Date();
+let sliderNow = bjNow();
 let timeSlider = null, timeSliderEl = null;
 
 // 1990/1/1, then the end of each period up to (not including) the current one, then today
@@ -2445,8 +2461,8 @@ function setTimeUnit(unit) {
   if (!timeSlider || unit === timeUnit) return;
   timeSlider.stop();
   timeUnit = unit;
-  const cur = timeSlider.timeExtent ? timeSlider.timeExtent.end.getTime() : Date.now();
-  const dates = sliderStops(unit, new Date());
+  const cur = timeSlider.timeExtent ? timeSlider.timeExtent.end.getTime() : bjNowMs();
+  const dates = sliderStops(unit, bjNow());
   const pick = dates.filter(d => d.getTime() <= cur).pop() || dates[0];
   timeSlider.fullTimeExtent = { start: dates[0], end: dates[dates.length - 1] };
   timeSlider.stops = { dates };
@@ -2457,7 +2473,7 @@ function setTimeUnit(unit) {
 async function ensureTimeSlider() {
   if (timeSlider) return timeSlider;
   if (!openField.lines && !openField.intercitylines) throw new Error('no OpenDate field on the urban or interurban lines layers');
-  const now = new Date();
+  const now = bjNow();
   const dates = sliderStops(timeUnit, now);
   timeSliderEl = document.createElement('div');
   timeSliderEl.className = 'time-slider-wrap';
@@ -2518,7 +2534,7 @@ async function setTimeMode(on) {
     try { await ensureTimeSlider(); } catch (e) { console.warn('time slider unavailable', e); return; }
     if (!urbanOnly) return;                       // switched off while the slider was being built
     timeSliderEl.style.display = '';
-    timeT = timeSlider.timeExtent ? timeSlider.timeExtent.end.getTime() : Date.now();
+    timeT = timeSlider.timeExtent ? timeSlider.timeExtent.end.getTime() : bjNowMs();
   } else {
     if (timeSlider) timeSlider.stop();
     if (timeSliderEl) timeSliderEl.style.display = 'none';
@@ -3266,7 +3282,7 @@ const statsLayerOn = k => SHARED[k] ? !!ready[SHARED[k].src] && layerOn(SHARED[k
 // 国铁共线 status: regional-service dates decide. Today: a future regional-service date (planned service on a line
 // already open) counts as 建设中. Past dates (time slider): operating from that date; no under-construction stage.
 function sharedGroup(k, a) {
-  const c = SHARED[k], layer = SL(k), T0 = timeT != null ? timeT : Date.now();
+  const c = SHARED[k], layer = SL(k), T0 = timeT != null ? timeT : bjNowMs();
   const cfN = fld(layer, 'CloseDate'), ofN = fld(layer, 'OpenDate');
   const iuStation = k === 'iuNatStns' && a.Service === 'Interurban Rail';
   const od = toMs(a[fld(layer, c.of)]) ?? (iuStation && ofN ? toMs(a[ofN]) : null);
@@ -3768,7 +3784,7 @@ function renderCityStats(data) {
 // The 运营中 / 建设中 chips show or hide those two lines; lines whose current status is 运营中 or 建设中
 // always contribute (today's lines were under construction earlier); other statuses follow their chips.
 function growthSeries(data) {
-  const now = Date.now(), y0 = TIME_START_YEAR, y1 = new Date().getFullYear();
+  const now = bjNowMs(), y0 = TIME_START_YEAR, y1 = bjNow().getFullYear();
   const points = [];
   for (let y = y0; y < y1; y++) points.push({ label: String(y), t: new Date(y, 11, 31, 23, 59, 59).getTime() });
   points.push({ label: T('today'), t: now, today: true });
@@ -3866,7 +3882,7 @@ function openGroup(a, layer) {
   if (g === '其他') return null;
   if (g === '运营中') {
     const of = layer && fld(layer, 'OpenDate'), od = of ? toMs(a[of]) : null;
-    if (od != null && od > Date.now()) return '建设中';
+    if (od != null && od > bjNowMs()) return '建设中';
   }
   return g;
 }
@@ -3879,7 +3895,7 @@ function openSeasonOf(v) {
   return t ? { other: t } : null;
 }
 function openSeries(data) {
-  const y0 = new Date().getFullYear(), years = [y0, y0 + 1];
+  const y0 = bjNow().getFullYear(), years = [y0, y0 + 1];
   const bins = new globalThis.Map(), other = new Set();   // `Map` is the ArcGIS class here
   years.forEach(y => { for (let q = 1; q <= 4; q++) bins.set(`${y}Q${q}`, { y, q, done: 0, todo: 0 }); });
   for (const k of STATS_LINES) {
@@ -3939,7 +3955,7 @@ function renderOpenStats(data) {
 // 按系统开通: per year (this year and next, from today's date), km expected to open by system,
 // split 已开通 / 未开通 by Status — same rules as 开通计划 (OpenSeason year, openGroup, statsKm).
 function openBySystem(data) {
-  const y0 = new Date().getFullYear(), years = [y0, y0 + 1];
+  const y0 = bjNow().getFullYear(), years = [y0, y0 + 1];
   const per = new globalThis.Map(years.map(y => [y, new globalThis.Map()]));
   const other = new Set();
   for (const k of STATS_LINES) {
@@ -4122,7 +4138,7 @@ async function whyHidden(oid, layerKey) {
 // ── Diagnostics: auditTimeline() in the browser console ──
 // Lists urban / regional features that can never appear on the time slider (1990/1/1 → today), and why.
 async function auditTimeline() {
-  const now = Date.now(), start = TIME_START.getTime();
+  const now = bjNowMs(), start = TIME_START.getTime();
   const rows = [];
   for (const k of URBAN_LAYERS) {
     const layer = L[k];
