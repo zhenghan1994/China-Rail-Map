@@ -1074,14 +1074,18 @@ const SVC_CENTERLINE = { 'Interurban Rail': true };
 // Service types hidden by default (map and statistics); Reset restores this
 const SVC_DEFAULT_OFF = new Set(['BRT', 'Streetcar']);
 
+// National rail legend categories (HZ's Arcade logic, natSvcCategory / natCat): ServiceType code + regional-service state.
+// zh label = ServiceType domain name (follows renames in AGOL) + the map's own regional-service note.
 const NAT_SVC_DEFS = [
-  { id: 'rpr',      color: '#73B2FF', centerline: false, zh: '国家铁路客运专线',             en: 'High Speed Rail' },
-  { id: 'rpr-iu',   color: '#73B2FF', centerline: true,  zh: '国家铁路客运专线 (兼顾市域)',   en: 'High Speed Rail / ft. regional service)' },
-  { id: 'rpr-iu-pl',color: '#73B2FF', centerline: false, zh: '国家铁路客运专线 (计划开行市域)', en: 'High Speed Rail / planned regional service' },
-  { id: 'nr',       color: '#FF7F7F', centerline: false, zh: '国家铁路普速线',               en: 'Conventional Rail' },
-  { id: 'nr-iu',    color: '#FF7F7F', centerline: true,  zh: '国家铁路普速线 (兼顾市域)',     en: 'Conventional Rail (ft. regional service)' },
-  { id: 'nr-iu-pl', color: '#FF7F7F', centerline: false, zh: '国家铁路普速线 (计划开行市域)', en: 'Conventional Rail (planned regional service)' },
+  { id: 'rpr',      code: 'Regional Passenger Rail', color: '#73B2FF', centerline: false, iu: '',   en: 'High Speed Rail' },
+  { id: 'rpr-iu',   code: 'Regional Passenger Rail', color: '#73B2FF', centerline: true,  iu: 'on', en: 'High Speed Rail / ft. regional service)' },
+  { id: 'rpr-iu-pl',code: 'Regional Passenger Rail', color: '#73B2FF', centerline: false, iu: 'pl', en: 'High Speed Rail / planned regional service' },
+  { id: 'nr',       code: 'National Rail',           color: '#FF7F7F', centerline: false, iu: '',   en: 'Conventional Rail' },
+  { id: 'nr-iu',    code: 'National Rail',           color: '#FF7F7F', centerline: true,  iu: 'on', en: 'Conventional Rail (ft. regional service)' },
+  { id: 'nr-iu-pl', code: 'National Rail',           color: '#FF7F7F', centerline: false, iu: 'pl', en: 'Conventional Rail (planned regional service)' },
 ];
+const NAT_IU_ZH = { '': '', on: ' (兼顾市域)', pl: ' (计划开行市域)' };
+function natDefLabel(d) { return lang === 'zh' ? svcNameZh(d.code) + NAT_IU_ZH[d.iu] : d.en; }
 
 function natSvcCategory(p) {
   const isRPR   = p.ServiceType === 'Regional Passenger Rail';
@@ -1097,12 +1101,9 @@ function natSvcCategory(p) {
 }
 
 function natServiceLabel(p) {
-  const hasOpen  = p.Regional_StartDate  != null && p.Regional_StartDate  !== '';
-  const hasClose = p.Regional_EndDate != null && p.Regional_EndDate !== '';
-  const base = (!hasOpen || hasClose) ? p.ServiceType : (p.ServiceType + ' (兼顾市域)');
-  return (base || '')
-    .replace('Regional Passenger Rail', '国铁客运专线')
-    .replace('National Rail', '国铁普速列车');
+  // Popup 类型: the line's legend category (same Arcade-equivalent logic), so popup and legend read alike
+  const d = NAT_SVC_DEFS.find(x => x.id === natSvcCategory(p));
+  return d ? natDefLabel(d) : (Tsvc(p.ServiceType) || p.ServiceType);
 }
 
 function natColor(st) {
@@ -2621,7 +2622,7 @@ function buildNatServiceButtons(present) {
         <div class="svc-swatch-line" style="background:${d.color}"></div>
         ${d.centerline ? '<div class="svc-swatch-center"></div>' : ''}
       </div>
-      <span class="svc-label">${lang === 'zh' ? d.zh : d.en}</span>`;
+      <span class="svc-label">${natDefLabel(d)}</span>`;
     r.onclick = () => {
       visNatService[d.id] = !visNatService[d.id];
       r.classList.toggle('active', visNatService[d.id]);
@@ -3123,7 +3124,7 @@ function applyI18n() {
   });
   NAT_SVC_DEFS.forEach(d => {
     const el = document.getElementById('natsvc-' + d.id);
-    if (el) el.querySelector('.svc-label').textContent = lang === 'zh' ? d.zh : d.en;
+    if (el) el.querySelector('.svc-label').textContent = natDefLabel(d);
   });
   document.title = lang === 'zh' ? '中国大陆轨道交通' : 'China Mainland Modernized Passenger Rail Network';
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
