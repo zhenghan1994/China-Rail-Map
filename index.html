@@ -543,6 +543,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-table tr.city-row.picked td:first-child { color: var(--accent); font-weight: 600; }
 .stats-table tr.sub-row td { color: var(--muted2); border-bottom-style: dashed; }
 .stats-table tr.sub-row td:first-child { padding-left: 18px; }
+.stats-table .pcounty { font-style: italic; }
 .stats-table tr.city-row:hover td { background: rgba(79,142,247,0.06); }
 .stats-table tr.city-detail td { text-align: left; white-space: normal; font-family: 'PingFang SC', 'Noto Sans SC', sans-serif;
   font-size: 11px; color: var(--muted2); line-height: 1.7; padding: 4px 6px 8px 18px; }
@@ -811,7 +812,7 @@ const STRINGS = {
     'clear-hl': '清除高亮', 'stats-btn': '统计', 'stats-title': '统计', 'stats-tab-city': '按系统', 'stats-tab-growth': '增长趋势',
     'stats-view': '当前视图', 'stats-at': '日期',
     'stats-city': '系统', 'stats-opkm': '运营 (km)', 'stats-lines': '线路', 'stats-stations': '车站', 'stats-uckm': '在建 (km)',
-    'stats-total': '合计', 'stats-unknown': '(未注明)', 'stats-busy': '计算中…', 'stats-empty': '没有符合筛选条件的线路。',
+    'stats-total': '合计', 'stats-pcounty': '省直辖县级行政区', 'stats-unknown': '(未注明)', 'stats-busy': '计算中…', 'stats-empty': '没有符合筛选条件的线路。',
     'stats-allcities': '视图内全部系统',
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
@@ -886,7 +887,7 @@ const STRINGS = {
     'clear-hl': 'Clear highlight', 'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
     'stats-view': 'current view', 'stats-at': 'date',
     'stats-city': 'System', 'stats-opkm': 'Operating km', 'stats-lines': 'Lines', 'stats-stations': 'Stations', 'stats-uckm': 'Under const. km',
-    'stats-total': 'Total', 'stats-unknown': '(not set)', 'stats-busy': 'Calculating…', 'stats-empty': 'No lines match the filters.',
+    'stats-total': 'Total', 'stats-pcounty': 'County-level, administered directly by the province', 'stats-unknown': '(not set)', 'stats-busy': 'Calculating…', 'stats-empty': 'No lines match the filters.',
     'stats-allcities': 'All systems in view',
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
@@ -1563,6 +1564,12 @@ const openField = {}, closeField = {}, consField = {};   // per layer key: actua
 function findField(layer, name) {
   const f = layer.fields.find(f => f.name.toLowerCase() === name.toLowerCase());
   return f ? f.name : undefined;
+}
+// City sub-row label. A value starting with * is a county-level unit administered directly by its province
+// (no prefecture-level city above it, e.g. *万宁): shown in italics without the *, with a tooltip (HZ, 2026-12-25).
+function cityLabel(name) {
+  const s = name == null ? '' : String(name);
+  return s.startsWith('*') ? `<i class="pcounty" title="${esc(T('stats-pcounty'))}">${esc(s.slice(1))}</i>` : esc(s);
 }
 function toMs(v) {
   // Dates straight from the FeatureServer, as the SDK hands them over:
@@ -3743,7 +3750,7 @@ function renderCityStats(data) {
       <tbody>
         <tr class="total"><td>${T('stats-total')} (${picking ? `${inTot.length}/${rows.length}` : rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${stn(tot.stns)}</td></tr>
         ${rows.map(r => `<tr class="city-row${rowCls(r)}" data-city="${esc(r.city)}" data-prov="${esc(rkey(r))}"><td><span class="stats-exp">${statsExpanded.has(r.city) ? '▾' : '▸'}</span> ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${stn(r.stns)}</td></tr>` +
-          r.subs.map(x => `<tr class="sub-row"><td>└ ${esc(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${stn(x.stns)}</td></tr>`).join('') +
+          r.subs.map(x => `<tr class="sub-row"><td>└ ${cityLabel(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${stn(x.stns)}</td></tr>`).join('') +
           (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => `<button class="stats-line-link" data-k="${esc(x.k)}" data-n="${esc(x.n)}" data-g="${esc(rkey(r))}">${esc(x.n)}</button>`).join('<br>') || '—'}</td></tr>` : '')).join('')}
       </tbody>
     </table>
