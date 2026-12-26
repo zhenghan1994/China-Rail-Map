@@ -858,12 +858,6 @@ const STRINGS = {
       plattype:'站台类型', statype:'车站类型', platscale:'站台规模',
       tracknumber:'轨道数', capacity:'铁路能力', consist:'编组', speed:'时速', speednote:'实际/设计',
     },
-    svc: {
-      'Metro Heavy Rail':'重型城轨','Metro Express Heavy Rail':'城轨快线',
-      'Metro Light Rail':'轻型城轨','LRT':'有轨电车','Streetcar':'路面电车',
-      'BRT':'快速公交','Interurban Rail':'市域铁路','APM':'APM',
-      'National Rail':'国铁普速','Regional Passenger Rail':'国铁客专',
-    },
   },
   en: {
     placeholder: 'Search station, line, system or province…',
@@ -946,7 +940,7 @@ const STRINGS = {
 const KM = () => 'km';                              // distance unit as shown to the viewer
 function T(key)    { return STRINGS[lang][key] ?? STRINGS['zh'][key] ?? key; }
 function Tpk(key)  { return STRINGS[lang].pk[key] ?? key; }
-function Tsvc(key) { return STRINGS[lang].svc[key] ?? key; }
+function Tsvc(key) { return key == null ? key : lang === 'zh' ? svcNameZh(key) : (STRINGS.en.svc[key] ?? key); }
 
 // ═════════════════════════════════════════════════════════
 // Status / category logic (JS side — used for labels, popups, legend, and to build symbols)
@@ -1041,17 +1035,27 @@ function centerlineStyle(weight, offset) {
   return { clWeight: weight / 3, clOffset: offset ? -Math.sign(offset) * weight / 3 : 0 };
 }
 
-const SVC_DISPLAY = {
-  'Metro Heavy Rail':         '重型城轨 (A/B型)',
-  'Metro Express Heavy Rail': '城轨快线',
-  'Metro Light Rail':         '轻型城轨',
-  'LRT':                      '现代有轨电车',
-  'Streetcar':                '传统有轨电车',
-  'BRT':                      '快速公交',
-  'Interurban Rail':          '市域铁路',
-  'APM':                      '胶轮导轨列车',
-  '旅游轨道':                   '旅游区轨道交通',
-};
+// Legend order of the metro / regional service types (codes only; names come from the ServiceType coded domain).
+const SVC_ORDER = ['Metro Heavy Rail', 'Metro Express Heavy Rail', 'Metro Light Rail', 'LRT', 'Streetcar', 'BRT', 'Interurban Rail', 'APM', '旅游轨道'];
+
+// Coded-value names straight from the feature service's domains (HZ, 2026-12-25: no lookup tables in the code).
+// Falls back to the raw code when the layer isn't loaded yet or the field has no coded domain.
+function domName(layer, field, code) {
+  if (code == null || code === '') return null;
+  const d = layer && layer.loaded && layer.getFieldDomain ? layer.getFieldDomain(field) : null;
+  const n = d && d.type === 'coded-value' ? d.getName(code) : null;
+  return n || String(code);
+}
+// Chinese name of a ServiceType code, from whichever line layer's domain lists it (English names stay in STRINGS.en.svc)
+function svcNameZh(t) {
+  for (const [l, f] of [[L.lines, 'ServiceType'], [L.intercitylines, 'ServiceType'], [L.natlines, 'ServiceType'],
+                        [L.stations, 'Service'], [L.intercitystations, 'Service'], [L.natstations, 'Service']]) {
+    const d = l && l.loaded && l.getFieldDomain ? l.getFieldDomain(f) : null;
+    const n = d && d.type === 'coded-value' ? d.getName(t) : null;
+    if (n) return n;
+  }
+  return t;
+}
 
 const SVC_COLOR = {
   'Metro Light Rail':         '#FFAA00',
@@ -1127,31 +1131,8 @@ function stationStyleFor(g, { weight, radius } = {}) {
 // ═════════════════════════════════════════════════════════
 // Domains & popups (unchanged from the Leaflet version)
 // ═════════════════════════════════════════════════════════
-const FLEET_TYPE = {
-  'A':'地铁A型列车','A*':'港铁非国际列车(近似A型)','AH':'地铁Ah型列车(杭州版)','AS':'地铁As型列车(山地版)',
-  'ASS':'地铁As型列车(山地版)双流制式','B1':'地铁B1型列车(第三轨受电)','B2':'地铁B2型列车(架空线受电)',
-  'BUS':'城市公交客车','C':'地铁C型列车','Cable':'缆车','gb':'胶轮导轨电车','GD':'国铁动车组列车','GP':'国铁普速列车',
-  'L':'轻轨/有轨电车','LB':'直线电机地铁列车','M':'跨座式单轨/磁悬浮列车','P':'橡胶轮胎旅客自动传送系统(APM)',
-  'R':'齿轨动车组','SA':'市域A型列车(地铁A型衍生)','SA*':'港铁非国际市域列车(近似市域A型)',
-  'SB':'B型市域列车(地铁B型衍生)','SC':'市域C型列车(CRH6衍生)','SD':'市域D型列车(CRH6衍生)','SR':'悬挂式单轨',
-};
-function fleetDesc(code) { if (!code) return null; return FLEET_TYPE[code] || code; }
 
-const INTERCITY_OPERATOR = {
-  '广东城际':'广东城际铁路运营有限公司','深莞惠城际':'广东深莞惠城际铁路运营有限公司',
-  '环湾城际':'环湾轨道交通运营有限公司','上海市域':'上海市域铁路运营有限公司','广铁':'中国铁路广州局集团',
-};
-function intercityOperatorDesc(code) { if (!code) return null; return INTERCITY_OPERATOR[code] || code; }
 
-const NAT_OPERATOR = {
-  '哈局':'中国铁路哈尔滨局集团','沈局':'中国铁路沈阳局集团','京局':'中国铁路北京局集团','济局':'中国铁路济南局集团',
-  '呼局':'中国铁路呼和浩特局集团','太局':'中国铁路太原局集团','郑局':'中国铁路郑州局集团','西局':'中国铁路西安局集团',
-  '兰局':'中国铁路兰州局集团','乌局':'中国铁路乌鲁木齐局集团','成局':'中国铁路成都局集团','南局':'中国铁路南昌局集团',
-  '上局':'中国铁路上海局集团','广铁':'中国铁路广州局集团','宁局':'中国铁路南宁局集团','昆局':'中国铁路昆明局集团',
-  '青藏':'中国铁路青藏铁路集团','武局':'中国铁路武汉局集团','金温':'浙江金温铁道开发公司',
-  '广东城际':'广东城际铁路运营有限公司','粤东城际':'广东粤东城际铁路有限公司','宁波城际':'宁波市城际铁路发展有限公司',
-};
-function natOperatorDesc(code) { if (!code) return null; return NAT_OPERATOR[code] || code; }
 
 function statusBadge(s) {
   const g = statusGroup(s);
@@ -1223,7 +1204,7 @@ function cityLinePopup(p, color) {
         ${row(Tpk('length'),   p.Length ? p.Length.toFixed(1) + ' ' + KM() : null)}
         ${row(Tpk('topspeed'), p.TopSpeed ? p.TopSpeed+' km/h' : null)}
         ${row(Tpk('opendate'), p.OpenDate)}
-        ${row(Tpk('model'),    fleetDesc(p.Model))}
+        ${row(Tpk('model'),    domName(L.lines, 'Model', p.Model))}
         ${row(Tpk('consist'),  trainConsistSVG(p.DesignUnit, p.OperatingUnit, color))}
         ${row(Tpk('operator'), p.Opaerator)}
         ${row(Tpk('segment'),  p['路段'])}
@@ -1244,8 +1225,8 @@ function natLinePopup(p, color) {
         ${row(Tpk('length'),      p.Length ? p.Length.toFixed(1) + ' ' + KM() : null)}
         ${(() => { const d = p.DesignSpeed, t = p.TopSpeed; if (!d && !t) return ''; const val = (d && t && d !== t) ? `${t} / ${d} km/h <span style="font-size:10px;opacity:0.6">${Tpk('speednote')}</span>` : `${t || d} km/h`; return row(Tpk('speed'), val); })()}
         ${row(Tpk('opendate'),    p.OpenDate)}
-        ${row(Tpk('model'),       fleetDesc(p.Model))}
-        ${row(Tpk('operator'),    natOperatorDesc(p.Opaerator))}
+        ${row(Tpk('model'),       domName(L.natlines, 'Model', p.Model))}
+        ${row(Tpk('operator'),    domName(L.natlines, 'Opaerator', p.Opaerator))}
         ${row(Tpk('owner'),       p.Owner)}
         ${row(Tpk('segment'),     p.SegmentName)}
       </div>
@@ -1266,8 +1247,8 @@ function intercityLinePopup(p, color) {
         ${row(Tpk('designspeed'), p.DesignSpeed ? p.DesignSpeed+' km/h' : null)}
         ${row(Tpk('topspeed'),    p.TopSpeed ? p.TopSpeed+' km/h' : null)}
         ${row(Tpk('opendate'),    p.OpenDate)}
-        ${row(Tpk('model'),       fleetDesc(p.Model))}
-        ${row(Tpk('operator'),    intercityOperatorDesc(p.Opaerator))}
+        ${row(Tpk('model'),       domName(L.intercitylines, 'Model', p.Model))}
+        ${row(Tpk('operator'),    domName(L.intercitylines, 'Opaerator', p.Opaerator))}
         ${row(Tpk('owner'),       p.Owner)}
         ${row(Tpk('segment'),     p.SegmentName)}
       </div>
@@ -2598,7 +2579,7 @@ function toggleUrbanOnly() {
 function buildServiceButtons(types) {
   const grid = document.getElementById('svcGrid');
   grid.innerHTML = '';
-  const order = Object.keys(SVC_DISPLAY);
+  const order = SVC_ORDER;
   const sorted = [...types].sort((a, b) => {
     const ai = order.indexOf(a), bi = order.indexOf(b);
     return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
@@ -2606,7 +2587,7 @@ function buildServiceButtons(types) {
   sorted.forEach(t => {
     visService[t] = !SVC_DEFAULT_OFF.has(t);
     const color = SVC_COLOR[t] || '#888888';
-    const label = lang === 'zh' ? (SVC_DISPLAY[t] || t) : (STRINGS.en.svc[t] || t);
+    const label = lang === 'zh' ? svcNameZh(t) : (STRINGS.en.svc[t] || t);
     const r = document.createElement('div');
     r.className = 'svc-row' + (visService[t] ? ' active' : '');
     r.id = 'svc-' + t;
@@ -2993,7 +2974,7 @@ async function loadLineOfDay() {
   btn.querySelector('.otd-count').textContent = otdItems.length;
 }
 function otdSub(it) {
-  const svcName = t => lang === 'zh' ? (SVC_DISPLAY[t] || t) : (STRINGS.en.svc[t] || t);
+  const svcName = t => lang === 'zh' ? svcNameZh(t) : (STRINGS.en.svc[t] || t);
   const parts = [];
   if (it.type === 'ext') parts.push(it.kinds.size ? T('otd-ext-k').replace('{k}', [...it.kinds].join('、')) : T('otd-ext'));
   else if (it.type === 'rebuild' || it.type === 'adjust') {
@@ -3138,7 +3119,7 @@ function applyI18n() {
   updateChips();
   document.querySelectorAll('#svcGrid .svc-row').forEach(r => {
     const t = r.dataset.svc;
-    r.querySelector('.svc-label').textContent = lang === 'zh' ? (SVC_DISPLAY[t] || t) : (STRINGS.en.svc[t] || t);
+    r.querySelector('.svc-label').textContent = lang === 'zh' ? svcNameZh(t) : (STRINGS.en.svc[t] || t);
   });
   NAT_SVC_DEFS.forEach(d => {
     const el = document.getElementById('natsvc-' + d.id);
@@ -3409,7 +3390,7 @@ function speedOf(layer, a) {
 const hasSpeed = layer => layer.geometryType === 'polyline' && !!fld(layer, 'DesignSpeed');
 const speedOn = (layer, a) => !byProv() || !statsSpeedSel || !hasSpeed(layer) || statsSpeedSel.has(speedOf(layer, a));
 const statusOn = g => g != null && statsStatusSel.has(g);
-const modeLabel = m => m === SHARED_MODE ? T('stats-shared') : m ? (lang === 'zh' ? (SVC_DISPLAY[m] || STRINGS.zh.svc[m] || m) : (STRINGS.en.svc[m] || m)) : T('stats-unknown');
+const modeLabel = m => m === SHARED_MODE ? T('stats-shared') : m ? (lang === 'zh' ? svcNameZh(m) : (STRINGS.en.svc[m] || m)) : T('stats-unknown');
 const groupLabel = g => T({ '运营中': 'op', '建设中': 'uc', '规划中': 'pl', '已停工': 'ab' }[g]);
 
 // Fetch the features in the current view once per extent; filters are applied client-side
@@ -3529,7 +3510,7 @@ function allValues(data, kind) {
 }
 function statsFiltersHtml(data) {
   const modes = new Set(filteredFeats(data, 'mode').map(x => modeOf(x.a)));
-  const order = Object.keys(SVC_DISPLAY);
+  const order = SVC_ORDER;
   const modeList = [...modes].sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
   const chip = (kind, v, label, on) => `<button class="stats-chip ${on ? 'on' : ''}" data-kind="${kind}" data-v="${esc(v)}">${esc(label)}</button>`;
   return `<div class="stats-filters">
