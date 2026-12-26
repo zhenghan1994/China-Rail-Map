@@ -1077,11 +1077,11 @@ const SVC_DEFAULT_OFF = new Set(['BRT', 'Streetcar']);
 // National rail legend categories (HZ's Arcade logic, natSvcCategory / natCat): ServiceType code + regional-service state.
 // zh label = ServiceType domain name (follows renames in AGOL) + the map's own regional-service note.
 const NAT_SVC_DEFS = [
-  { id: 'rpr',      code: 'Regional Passenger Rail', color: '#73B2FF', centerline: false, iu: '',   en: 'High Speed Rail' },
-  { id: 'rpr-iu',   code: 'Regional Passenger Rail', color: '#73B2FF', centerline: true,  iu: 'on', en: 'High Speed Rail / ft. regional service)' },
-  { id: 'rpr-iu-pl',code: 'Regional Passenger Rail', color: '#73B2FF', centerline: false, iu: 'pl', en: 'High Speed Rail / planned regional service' },
+  { id: 'rpr',      code: 'Regional Passenger Rail', color: '#73B2FF', centerline: false, iu: '',   en: 'High-Speed Rail' },
+  { id: 'rpr-iu',   code: 'Regional Passenger Rail', color: '#73B2FF', centerline: true,  iu: 'on', en: 'High-Speed Rail (with regional service)' },
+  { id: 'rpr-iu-pl',code: 'Regional Passenger Rail', color: '#73B2FF', centerline: false, iu: 'pl', en: 'High-Speed Rail (planned regional service)' },
   { id: 'nr',       code: 'National Rail',           color: '#FF7F7F', centerline: false, iu: '',   en: 'Conventional Rail' },
-  { id: 'nr-iu',    code: 'National Rail',           color: '#FF7F7F', centerline: true,  iu: 'on', en: 'Conventional Rail (ft. regional service)' },
+  { id: 'nr-iu',    code: 'National Rail',           color: '#FF7F7F', centerline: true,  iu: 'on', en: 'Conventional Rail (with regional service)' },
   { id: 'nr-iu-pl', code: 'National Rail',           color: '#FF7F7F', centerline: false, iu: 'pl', en: 'Conventional Rail (planned regional service)' },
 ];
 const NAT_IU_ZH = { '': '', on: ' (兼顾市域)', pl: ' (计划开行市域)' };
