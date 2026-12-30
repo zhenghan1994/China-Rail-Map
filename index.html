@@ -606,6 +606,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   font-family: inherit; font-size: 11px; padding: 2px 8px; border-radius: 10px; cursor: pointer;
   background: transparent; border: 1px solid var(--border2); color: var(--muted2);
 }
+.stats-chip[hidden] { display: none; }
 .stats-chip.on { border-color: var(--accent); background: rgba(var(--hl),0.14); color: var(--text); }
 .stats-table tr.city-row { cursor: pointer; }
 .stats-table tr.city-row .stats-exp { display: inline-block; padding: 0 3px; }
@@ -816,6 +817,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
     <div class="stats-panel" id="statsPanel" hidden>
       <div class="stats-head">
         <span class="stats-title" data-i18n="stats-title">统计</span>
+        <button class="stats-chip" id="statsViewChip" data-i18n="stats-scope-view">当前视图</button>
         <span class="stats-scope" id="statsScope"></span>
         <button class="map-popup-close" id="statsClose" aria-label="Close">×</button>
       </div>
@@ -878,13 +880,13 @@ const STRINGS = {
     today: '今天',
     'ts-year': '年', 'ts-quarter': '季', 'ts-month': '月',
     'stats-s-op': '运营', 'stats-s-uc': '在建',
-    'stats-f-scope': '范围', 'stats-scope-view': '当前视图', 'stats-scope-all': '全部', 'stats-all': '全部',
+    'stats-scope-view': '当前视图', 
     'stats-note-city-all': (tab) => `统计包含全部“${tab}”，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
     'stats-note-growth-all': '统计数据随筛选设定变化，各年里程数据基于各年底运营里程。',
     'stats-f-status': '状态', 'stats-f-mode': '类型', 'stats-f-reset': '重置筛选',
     'stats-km-运营中': '运营 (km)', 'stats-km-建设中': '在建 (km)', 'stats-km-规划中': '规划 (km)', 'stats-km-已停工': '停工 (km)', 'stats-km-其他': '其他 (km)',
     'clear-hl': '清除高亮', 'stats-btn': '统计', 'stats-title': '统计', 'stats-tab-city': '按系统', 'stats-tab-growth': '增长趋势',
-    'stats-view': '当前视图', 'stats-at': '日期',
+    'stats-at': '日期',
     'stats-city': '系统', 'stats-opkm': '运营 (km)', 'stats-lines': '线路', 'stats-stations': '车站', 'stats-uckm': '在建 (km)',
     'stats-total': '合计', 'stats-pcounty': '省直辖县级行政区', 'stats-unknown': '(未注明)', 'stats-busy': '计算中…', 'stats-empty': '没有符合筛选条件的线路。',
     'stats-allcities': '视图内全部系统',
@@ -946,13 +948,13 @@ const STRINGS = {
     today: 'Today',
     'ts-year': 'Year', 'ts-quarter': 'Quarter', 'ts-month': 'Month',
     'stats-s-op': 'operating', 'stats-s-uc': 'under construction',
-    'stats-f-scope': 'Scope', 'stats-scope-view': 'Current view', 'stats-scope-all': 'All', 'stats-all': 'all',
+    'stats-scope-view': 'Current view', 
     'stats-note-city-all': (tab) => `All of “${tab}” is counted. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth-all': 'Km of lines in operation at each year-end. Follows the layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
     'stats-f-status': 'Status', 'stats-f-mode': 'Mode', 'stats-f-reset': 'Reset filters',
     'stats-km-运营中': 'Operating\nkm', 'stats-km-建设中': 'Under const.\nkm', 'stats-km-规划中': 'Planned\nkm', 'stats-km-已停工': 'Abandoned\nkm', 'stats-km-其他': 'Other\nkm',
     'clear-hl': 'Clear highlight', 'stats-btn': 'Stats', 'stats-title': 'Statistics', 'stats-tab-city': 'By system', 'stats-tab-growth': 'Growth',
-    'stats-view': 'current view', 'stats-at': 'date',
+    'stats-at': 'date',
     'stats-city': 'System', 'stats-opkm': 'Operating km', 'stats-lines': 'Lines', 'stats-stations': 'Stations', 'stats-uckm': 'Under const. km',
     'stats-total': 'Total', 'stats-pcounty': 'County-level, administered directly by the province', 'stats-unknown': '(not set)', 'stats-busy': 'Calculating…', 'stats-empty': 'No lines match the filters.',
     'stats-allcities': 'All systems in view',
@@ -3565,8 +3567,10 @@ async function renderStats() {
   const cityTabBtn = statsPanel.querySelector('.stats-views button[data-tab="city"]');
   cityTabBtn.setAttribute('data-i18n', byProv() ? 'stats-tab-prov' : 'stats-tab-city');
   cityTabBtn.textContent = T(byProv() ? 'stats-tab-prov' : 'stats-tab-city');
-  document.getElementById('statsScope').textContent =
-    T(scopeAll() ? 'stats-all' : 'stats-view') + (timeT != null ? ` · ${T('stats-at')} ${fmtYMD(new Date(timeT))}` : '');
+  const viewChip = document.getElementById('statsViewChip');       // 当前视图, next to the title; not on the National tab
+  viewChip.hidden = byProv();
+  viewChip.classList.toggle('on', !statsScopeAll);
+  document.getElementById('statsScope').textContent = timeT != null ? `${T('stats-at')} ${fmtYMD(new Date(timeT))}` : '';
   statsBody.innerHTML = `<div class="stats-busy">${T('stats-busy')}</div>`;
   let data;
   try { data = Object.assign({}, ...(await Promise.all(sets.map(statsData)))); }
@@ -3617,7 +3621,6 @@ function statsFiltersHtml(data) {
   const modeList = [...modes].sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
   const chip = (kind, v, label, on) => `<button class="stats-chip ${on ? 'on' : ''}" data-kind="${kind}" data-v="${esc(v)}">${esc(label)}</button>`;
   return `<div class="stats-filters">
-    ${byProv() ? '' : `<div><span class="stats-flabel">${T('stats-f-scope')}</span>${chip('scope', 'view', T('stats-scope-view'), !statsScopeAll)}</div>`}
     <div><span class="stats-flabel">${T('stats-f-status')}</span>${STATS_GROUPS.map(g => chip('status', g, groupLabel(g), statsStatusSel.has(g))).join('')}</div>
     <div><span class="stats-flabel">${T('stats-f-mode')}</span>${modeList.map(m => chip('mode', m, modeLabel(m), statsModeSel ? statsModeSel.has(m) : modeDefault(m))).join('')}</div>
     ${speedRowHtml(data, chip)}
@@ -3647,16 +3650,15 @@ function refreshNatMap() {
   applyMapEffects();
   refreshLabels();
 }
+document.getElementById('statsViewChip').onclick = () => {
+  statsScopeAll = !statsScopeAll;                      // 当前视图 on = current view; off = everything
+  renderStats();                                       // may need a new query
+};
 function wireStatsFilters(data) {
   const rb = document.getElementById('statsResetFilters');
   if (rb) rb.onclick = resetStatsFilters;
   statsBody.querySelectorAll('.stats-chip').forEach(b => b.onclick = () => {
     const v = b.dataset.v;
-    if (b.dataset.kind === 'scope') {
-      statsScopeAll = !statsScopeAll;                  // 当前视图 on = current view; off = everything
-      renderStats();                                   // may need a new query
-      return;
-    }
     if (b.dataset.kind === 'status') {
       if (GROUPS.includes(v)) { toggleStatus(v); }            // same filter as the map's status toggles
       else statsStatusSel.has(v) ? statsStatusSel.delete(v) : statsStatusSel.add(v);
