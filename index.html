@@ -253,6 +253,8 @@ header {
 .sidebar.collapsed { width: 0; opacity: 0; pointer-events: none; }
 .sidebar.dragging { transition: none; opacity: 1; }
 @media (min-width: 641px) { .sidebar > * { min-width: 271px; } }   /* contents slide out of view instead of squeezing */
+/* One text size for the whole side panel, that of the status labels (HZ, 2026-12-30) */
+.sidebar, .sidebar :is(span, div, button) { font-size: 12px; }
 .sidebar-scroll { overflow-y: auto; flex: 1; }
 .sidebar-scroll::-webkit-scrollbar { width: 4px; }
 .sidebar-scroll::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
