@@ -499,10 +499,7 @@ header {
 .popup-grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 11px; }
 .pk { color: var(--muted2); white-space: nowrap; }
 .pv { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text); }
-.status-badge {
-  display: inline-block; padding: 1px 7px; border-radius: 3px;
-  font-size: 10px; font-family: 'JetBrains Mono', monospace;
-}
+.status-badge { font: inherit; }              /* coloured text, same size and left edge as the other values */
 
 /* ── Mobile ───────────────────────────────────────────────── */
 /* ── Statistics panel ── */
@@ -1210,7 +1207,7 @@ function stationStyleFor(g, { weight, radius } = {}) {
 function statusBadge(s) {
   const g = statusGroup(s);
   const c = { '运营中':'var(--op)','建设中':'var(--uc)','规划中':'var(--pl)','已停工':'var(--ab)','其他':'var(--muted2)' }[g];
-  return `<span class="status-badge" style="background:${c}22;color:${c};border:1px solid ${c}44">${s || '—'}</span>`;
+  return `<span class="status-badge" style="color:${c}">${s || '—'}</span>`;
 }
 function row(k, v) { return v ? `<span class="pk">${k}</span><span class="pv">${v}</span>` : ''; }
 
