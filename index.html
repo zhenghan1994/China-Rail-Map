@@ -42,7 +42,18 @@
   }, 25000);
 })();
 </script>
-<link rel="stylesheet" href="https://js.arcgis.com/4.30/esri/themes/light/main.css"/>
+<link rel="stylesheet" id="esriTheme" href="https://js.arcgis.com/4.30/esri/themes/light/main.css"/>
+<script>
+/* Light / dark theme: light unless the visitor picked dark before. Runs before the page is drawn, so it doesn't flash. */
+window.setTheme = function (t, save) {
+  document.documentElement.dataset.theme = t;
+  var l = document.getElementById('esriTheme'), href = l.href.replace(/themes\/(light|dark)\//, 'themes/' + t + '/');
+  if (l.href !== href) l.href = href;
+  if (save) try { localStorage.setItem('theme', t); } catch (e) {}
+};
+window.toggleTheme = function () { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true); };
+(function () { var t; try { t = localStorage.getItem('theme'); } catch (e) {} setTheme(t === 'dark' ? 'dark' : 'light'); })();
+</script>
 <script src="https://js.arcgis.com/4.30/"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=JetBrains+Mono:wght@400;600&display=swap');
@@ -67,6 +78,41 @@
   --label-halo: #0a0c10;
   --pd-track: #d99a00;     /* platform layout diagram */
   --pd-plat: #7d8aa8;
+  --hl: 42,111,219;        /* tint for hover / selected rows and chips */
+  --shade: 0.18;           /* shadow strength */
+  --scrim: rgba(20,28,45,0.35);
+  --glass: rgba(255,255,255,0.88);
+  --faint: rgba(0,0,0,0.05);
+  --edge: rgba(0,0,0,0.3);
+  --s1: #338ced; --s2: #e76624;       /* chart series: urban, regional */
+  --s1l: #82b6f0; --s2l: #f0a075;     /* lighter shades: under construction, stacked on top */
+}
+/* Dark theme: same variables, switched by data-theme on <html> */
+:root[data-theme="dark"] {
+  --bg: #0a0c10;
+  --panel: #10141c;
+  --panel2: #161b26;
+  --border: #1e2535;
+  --border2: #252d3d;
+  --text: #dde3f0;
+  --muted: #556080;
+  --muted2: #7a8aaa;
+  --accent: #4f8ef7;
+  --op: #4fc3a1;
+  --uc: #f7c948;
+  --pl: #8899bb;
+  --ab: #888888;
+  --nat: #e05c5c;
+  --intercity: #a78bfa;
+  --pd-track: #f7c948;
+  --pd-plat: #65729a;
+  --hl: 79,142,247;
+  --shade: 0.6;
+  --scrim: rgba(0,0,0,0.45);
+  --glass: rgba(10,12,16,0.85);
+  --faint: rgba(255,255,255,0.08);
+  --edge: transparent;
+  --s1l: #8ec0f5; --s2l: #f3aa80;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -125,7 +171,7 @@ header {
   font-size: 11px; font-weight: 400;
   padding: 6px 10px; border-radius: 5px;
   white-space: nowrap; z-index: 3000;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+  box-shadow: 0 4px 16px rgba(0,0,0,var(--shade));
   letter-spacing: 0;
 }
 .info-badge:hover .info-tip { display: block; }
@@ -171,7 +217,7 @@ header {
   gap: 2px;
 }
 #searchResults .sr-item:last-child { border-bottom: none; }
-#searchResults .sr-item:hover { background: rgba(42,111,219,0.1); }
+#searchResults .sr-item:hover { background: rgba(var(--hl),0.1); }
 #searchResults .sr-name { color: var(--text); }
 #searchResults .sr-sub { color: var(--muted2); font-size: 11px; }
 .sr-tag {
@@ -179,9 +225,9 @@ header {
   padding: 1px 5px; border-radius: 2px; margin-left: 6px;
   vertical-align: middle;
 }
-.sr-tag-city { background: rgba(42,111,219,0.15); color: var(--accent); border: 1px solid #4f8ef744; }
+.sr-tag-city { background: rgba(var(--hl),0.15); color: var(--accent); border: 1px solid #4f8ef744; }
 .sr-tag-nat  { background: rgba(224,92,92,0.15);  color: var(--nat);    border: 1px solid #e05c5c44; }
-.sr-tag-place { background: rgba(0,0,0,0.05); color: var(--text); border: 1px solid var(--border2); }
+.sr-tag-place { background: var(--faint); color: var(--text); border: 1px solid var(--border2); }
 .sr-tag-int  { background: rgba(167,139,250,0.15);color: var(--intercity); border: 1px solid #a78bfa44; }
 
 .stat-chips { display: flex; gap: 8px; margin-left: auto; }
@@ -205,6 +251,8 @@ header {
   transition: width 0.25s ease, opacity 0.25s ease;
 }
 .sidebar.collapsed { width: 0; opacity: 0; pointer-events: none; }
+.sidebar.dragging { transition: none; opacity: 1; }
+@media (min-width: 641px) { .sidebar > * { min-width: 271px; } }   /* contents slide out of view instead of squeezing */
 .sidebar-scroll { overflow-y: auto; flex: 1; }
 .sidebar-scroll::-webkit-scrollbar { width: 4px; }
 .sidebar-scroll::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
@@ -246,7 +294,7 @@ header {
 }
 .svc-swatch-line {
   position: absolute; left: 0; right: 0; height: 3px; border-radius: 1px;
-  box-shadow: 0 0 0 0.5px rgba(0,0,0,0.3);          /* keeps the yellow lines visible on the light panel */
+  box-shadow: 0 0 0 0.5px var(--edge);          /* keeps the yellow lines visible on the light panel */
 }
 .svc-swatch-center {
   position: absolute; left: 0; right: 0; height: 1px;
@@ -259,7 +307,7 @@ header {
 .err-banner {
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 40;
   max-width: calc(100% - 24px); background: #5c1d1d; border: 1px solid #b94a4a; color: #ffdede;
-  font-size: 12px; line-height: 1.5; padding: 6px 12px; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+  font-size: 12px; line-height: 1.5; padding: 6px 12px; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,var(--shade));
 }
 .err-banner[hidden] { display: none; }
 .err-banner.err-fixed { position: fixed; top: 96px; }
@@ -273,17 +321,17 @@ header {
   position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%);
   width: min(620px, calc(100% - 32px)); pointer-events: auto;
   border: 1px solid var(--border2); border-radius: 8px; overflow: hidden;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+  box-shadow: 0 8px 32px rgba(0,0,0,var(--shade));
 }
 .time-slider-wrap .esri-time-slider { background: var(--panel2); color: var(--text); }
 .beta-dlg {
   position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
-  background: rgba(20,28,45,0.35);
+  background: var(--scrim);
 }
 .beta-dlg-box {
   width: min(360px, calc(100% - 40px)); background: var(--panel2); color: var(--text);
   border: 1px solid var(--border2); border-radius: 8px; padding: 16px 18px 14px;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.18); font-size: 13px; line-height: 1.6;
+  box-shadow: 0 8px 32px rgba(0,0,0,var(--shade)); font-size: 13px; line-height: 1.6;
 }
 .beta-dlg-box .beta-tag { margin-right: 6px; }
 .beta-dlg-ok {
@@ -334,18 +382,35 @@ header {
 
 .coord-bar {
   position: absolute; bottom: 28px; right: 12px;
-  background: rgba(255,255,255,0.88); border: 1px solid var(--border2);
+  background: var(--glass); border: 1px solid var(--border2);
   padding: 4px 10px; border-radius: 4px;
   font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted2);
   z-index: 30; pointer-events: none; backdrop-filter: blur(8px);
 }
-.sidebar-toggle {
-  background: var(--panel2); border: 1px solid var(--border2);
-  color: var(--muted2); width: 30px; height: 30px; border-radius: 4px;
-  cursor: pointer; display: flex; align-items: center; justify-content: center;
-  font-size: 14px; transition: all 0.15s; padding: 0; margin-top: 4px;
+/* Pull tab on the side panel's edge (desktop): drag it to pull the panel in or out, or click it */
+.side-tab {
+  position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 30;
+  width: 16px; height: 56px; padding: 0; cursor: ew-resize; touch-action: none; user-select: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--border2); border-left: none; border-radius: 0 8px 8px 0;
+  color: var(--muted2); box-shadow: 3px 0 8px rgba(0,0,0,calc(var(--shade) * 0.6));
 }
-.sidebar-toggle:hover { border-color: var(--accent); color: var(--text); }
+.side-tab::before {
+  content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 0 2px 2px;
+  transform: translateX(1px) rotate(45deg);                       /* ‹ while open */
+}
+.side-tab.closed::before { transform: translateX(-1px) rotate(225deg); }   /* › while closed */
+.side-tab:hover, .side-tab:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+
+/* Theme switch: shows the theme it switches to */
+.theme-btn {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 28px; height: 26px; padding: 0; border-radius: 5px; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--border2); color: var(--muted2);
+}
+.theme-btn:hover { border-color: var(--accent); color: var(--text); }
+.ic-sun, [data-theme="dark"] .ic-moon { display: none; }
+[data-theme="dark"] .ic-sun { display: block; }
 
 /* Language toggle */
 .lang-toggle {
@@ -383,7 +448,7 @@ header {
   background: var(--panel2); border: 1px solid var(--border2);
   color: var(--text); font-family: 'PingFang SC', 'Noto Sans SC', sans-serif;
   font-size: 12px; line-height: 1.5; border-radius: 5px;
-  padding: 6px 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+  padding: 6px 10px; box-shadow: 0 4px 16px rgba(0,0,0,var(--shade));
   white-space: nowrap;
 }
 .map-tip::before {
@@ -394,7 +459,7 @@ header {
 .map-tip.dir-left::before  { right: 0; margin-right: -12px; border-left-color: #fff; }
 
 /* ── Popups ── */
-.esri-view .esri-view-surface--inset-outline:focus::after { outline: none !important; }
+.esri-view .esri-view-surface:focus::after { outline: none !important; }
 /* Custom popup — same look as the Leaflet popup (wrapper, × button, tip) */
 .map-popup {
   position: absolute; left: 0; top: 0; display: none;
@@ -404,7 +469,7 @@ header {
   position: relative; text-align: left;
   background: var(--panel2); border: 1px solid var(--border2);
   color: var(--text); border-radius: 8px;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.18); padding: 0;
+  box-shadow: 0 8px 32px rgba(0,0,0,var(--shade)); padding: 0;
   font-family: 'PingFang SC', 'Noto Sans SC', sans-serif;
   font-size: 13px; line-height: 1.4;
 }
@@ -416,7 +481,7 @@ header {
 .map-popup-tip {
   width: 17px; height: 17px; padding: 1px; margin: -10px auto 0;
   transform: rotate(45deg); background: var(--panel2);
-  box-shadow: 0 3px 14px rgba(0,0,0,0.18);
+  box-shadow: 0 3px 14px rgba(0,0,0,var(--shade));
 }
 .map-popup-close {
   position: absolute; top: 8px; right: 10px; z-index: 1;
@@ -446,7 +511,7 @@ header {
 }
 .stats-btn:hover, .stats-btn.active { border-color: var(--accent); color: var(--accent); }
 .time-btn[hidden], .otd-btn[hidden] { display: none; }
-.otd-btn { white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
+.otd-btn { white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,var(--shade)); }
 .otd-count { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; text-align: center; }
 .otd-box { width: min(420px, calc(100% - 32px)); max-height: 70vh; max-height: 70dvh; display: flex; flex-direction: column; padding: 14px 0 6px; }
 .otd-head { padding: 0 16px 10px; border-bottom: 1px solid var(--border2); position: relative; }
@@ -456,7 +521,7 @@ header {
 .otd-x { position: absolute; right: 10px; top: -4px; border: none; background: none; color: var(--muted2); font-size: 20px; cursor: pointer; }
 .otd-list { overflow-y: auto; }
 .otd-item { display: flex; gap: 12px; width: 100%; text-align: left; padding: 8px 16px; border: none; border-bottom: 1px solid var(--border2); background: none; color: var(--text); font: inherit; cursor: pointer; }
-.otd-item:hover { background: rgba(42,111,219,0.1); }
+.otd-item:hover { background: rgba(var(--hl),0.1); }
 .otd-yr { flex: 0 0 52px; font-weight: 600; display: flex; flex-direction: column; }
 .otd-yr small { font-weight: 400; font-size: 10px; color: var(--muted2); }
 .otd-main { display: flex; flex-direction: column; min-width: 0; }
@@ -466,18 +531,16 @@ header {
   border: none; background: transparent; color: var(--muted2); font-size: 18px; line-height: 22px; cursor: pointer;
 }
 .ts-close:hover { color: var(--text); }
-.time-btn { white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
+.time-btn { white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,var(--shade)); }
 .time-btn.active { background: var(--accent); color: #fff; }
 .time-btn.active .beta-tag { border-color: #fff; color: #fff; }
 .clear-hl-btn { border-color: var(--accent); color: var(--accent); }
 .clear-hl-btn[hidden] { display: none; }
 .stats-panel {
-  --s1: #338ced; --s2: #e76624;                    /* chart series: urban, regional (on white) */
-  --s1l: #82b6f0; --s2l: #f0a075;                  /* lighter shades: under construction, stacked on top */
   position: absolute; top: 12px; right: 12px; z-index: 30; width: 400px;
   max-height: calc(100% - 64px); display: flex; flex-direction: column;
   background: var(--panel2); border: 1px solid var(--border2); border-radius: 8px;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.18); color: var(--text); font-size: 12px;
+  box-shadow: 0 8px 32px rgba(0,0,0,var(--shade)); color: var(--text); font-size: 12px;
 }
 .stats-panel[hidden] { display: none; }
 .stats-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 40px 6px 14px; position: relative; }
@@ -489,7 +552,7 @@ header {
   font-family: inherit; font-size: 12px; padding: 4px 10px; border-radius: 4px; cursor: pointer;
   background: transparent; border: 1px solid transparent; color: var(--muted2);
 }
-.stats-tabs button.active { background: rgba(42,111,219,0.12); border-color: var(--accent); color: var(--text); }
+.stats-tabs button.active { background: rgba(var(--hl),0.12); border-color: var(--accent); color: var(--text); }
 .stats-sets { border-bottom: none; padding-bottom: 6px; }
 .stats-sets button { font-size: 13px; font-weight: 600; padding: 5px 12px; }
 .stats-views button { font-size: 11px; padding: 3px 9px; }
@@ -530,7 +593,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-tip {
   position: absolute; pointer-events: none; display: none; z-index: 2;
   background: var(--panel); border: 1px solid var(--border2); border-radius: 5px;
-  padding: 6px 8px; font-size: 11px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+  padding: 6px 8px; font-size: 11px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,var(--shade));
 }
 .stats-tip b { display: block; margin-bottom: 2px; }
 .stats-tip i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
@@ -541,16 +604,16 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   font-family: inherit; font-size: 11px; padding: 2px 8px; border-radius: 10px; cursor: pointer;
   background: transparent; border: 1px solid var(--border2); color: var(--muted2);
 }
-.stats-chip.on { border-color: var(--accent); background: rgba(42,111,219,0.14); color: var(--text); }
+.stats-chip.on { border-color: var(--accent); background: rgba(var(--hl),0.14); color: var(--text); }
 .stats-table tr.city-row { cursor: pointer; }
 .stats-table tr.city-row .stats-exp { display: inline-block; padding: 0 3px; }
 .stats-table tr.city-row.dim td { opacity: 0.45; }
-.stats-table tr.city-row.picked td { background: rgba(42,111,219,0.14); }
+.stats-table tr.city-row.picked td { background: rgba(var(--hl),0.14); }
 .stats-table tr.city-row.picked td:first-child { color: var(--accent); font-weight: 600; }
 .stats-table tr.sub-row td { color: var(--muted2); border-bottom-style: dashed; }
 .stats-table tr.sub-row td:first-child { padding-left: 18px; }
 .stats-table .pcounty { font-style: italic; }
-.stats-table tr.city-row:hover td { background: rgba(42,111,219,0.06); }
+.stats-table tr.city-row:hover td { background: rgba(var(--hl),0.06); }
 .stats-table tr.city-detail td { text-align: left; white-space: normal; font-family: 'PingFang SC', 'Noto Sans SC', sans-serif;
   font-size: 11px; color: var(--muted2); line-height: 1.7; padding: 4px 6px 8px 18px; }
 .stats-line-link { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
@@ -563,7 +626,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   header { height: auto; flex-wrap: wrap; padding: 6px 12px; row-gap: 6px; column-gap: 10px; }
   .logo { flex: 1 0 100%; white-space: normal; line-height: 1.3; }
   .header-sep, .stat-chips { display: none; }
-  .search-wrap { flex: 1 1 auto; max-width: none; min-width: 0; }
+  .search-wrap { flex: 1 1 0; max-width: none; min-width: 0; }
   .lang-toggle { flex: 0 0 auto; margin-left: 0; }
 }
 
@@ -571,7 +634,6 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .sheet-handle { display: none; }
 
 @media (max-width: 640px) {
-  .esri-zoom { display: none; }                    /* mobile: pinch to zoom; no +/- buttons (HZ, 2026-12-12) */
   header { padding: 6px 10px; }
   .logo { font-size: 12px; }
   .logo span { display: none; }
@@ -589,7 +651,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 1500;
     width: auto; max-height: 58vh; max-height: 58dvh; opacity: 1;
     border-right: none; border-top: 1px solid var(--border2);
-    border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,0.18);
+    border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,var(--shade));
     transition: transform 0.25s ease;
   }
   /* Pull-up sheet: only the handle strip peeks out when closed; drag it up / down, or tap it */
@@ -604,7 +666,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
     content: ''; position: absolute; left: 50%; top: 11px; width: 44px; height: 5px;
     margin-left: -22px; border-radius: 3px; background: var(--muted);
   }
-  .sidebar-toggle { display: none !important; }        /* the handle replaces the ☰ button */
+  .side-tab { display: none; }                          /* the handle replaces the edge tab */
   .sec { padding: 10px 16px; }
   .status-row, .layer-row { padding: 8px 0; }            /* larger touch targets */
   .svc-row { padding: 6px 0; }
@@ -632,6 +694,10 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
     <div class="chip chip-pl" id="chip-pl">— 规划</div>
   </div>
   <div class="header-sep"></div>
+  <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" data-i18n-title="theme" title="切换浅色 / 深色">
+    <svg class="ic-moon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    <svg class="ic-sun" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>
+  </button>
   <div class="lang-toggle">
     <button class="lang-btn active" id="lang-zh" onclick="setLang('zh')">中文</button>
     <button class="lang-btn"        id="lang-en" onclick="setLang('en')">EN</button>
@@ -688,7 +754,6 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
       </div>
 
       <div class="sec">
-        <div class="sec-title" data-i18n="layers">图层 Layers</div>
 
         <div class="layer-row" onclick="toggleLayer('lines')">
           <span class="layer-label" data-i18n="lyr-lines">城市轨道交通线</span>
@@ -736,6 +801,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
   <div class="map-wrap" id="mapWrap">
     <div id="map"></div>
     <div id="labelPane"></div>
+    <button class="side-tab" id="sideTab" data-i18n-title="toggle-sidebar" title="切换侧栏" aria-label="Show / hide side panel"></button>
     <div class="map-popup" id="mapPopup">
       <div class="map-popup-wrapper">
         <button class="map-popup-close" id="mapPopupClose" aria-label="Close popup">×</button>
@@ -801,7 +867,7 @@ const STRINGS = {
     'chip-op': (n) => `${n} 运营`,
     'chip-uc': (n) => `${n} 建设`,
     'chip-pl': (n) => `${n} 规划`,
-    'toggle-sidebar': '切换侧栏',
+    'toggle-sidebar': '切换侧栏', theme: '切换浅色 / 深色',
     linecolor: '线路配色',
     urbanonly: '时间轴',
     'ts-beta': '时间轴为测试版：目前仅显示城市轨道交通与市域铁路数据，许多在建线路仍在录入中。', 'ok': '确定', 'close': '关闭',
@@ -840,7 +906,6 @@ const STRINGS = {
     'stats-note-city': (tab) => `统计仅包含当前地图视图内的“${tab}”，视图边界相交的线路按全长计入，且随图层开关与时间轴变化，状态与类型以上方筛选为准。系统≠地级市。如广州地铁7号线全线归入广州系统。`,
     'stats-note-growth': '统计数据随地图视图与筛选设定变化，各年里程数据基于各年底运营里程。',
     op: '运营中', uc: '建设中 / 未使用', pl: '规划中', ab: '已停工',
-    layers: '图层',
     'lyr-lines':             '城市轨道交通线',
     'lyr-stations':          '城轨站点',
     'lyr-intercitylines':    '都市圈市域线',
@@ -870,7 +935,7 @@ const STRINGS = {
     'chip-op': (n) => `${n} Operating`,
     'chip-uc': (n) => `${n} Under Const.`,
     'chip-pl': (n) => `${n} Planned`,
-    'toggle-sidebar': 'Toggle Sidebar',
+    'toggle-sidebar': 'Toggle Sidebar', theme: 'Switch light / dark',
     linecolor: 'Line colors',
     urbanonly: 'Time Series',
     'ts-beta': 'Time Series is in beta: only Metro and Regional rail data are shown. Many routes under construction are still being logged.', 'ok': 'OK', 'close': 'Close',
@@ -909,7 +974,6 @@ const STRINGS = {
     'stats-note-city': (tab) => `Only “${tab}” within the current map view is counted; lines crossing the view edge count in full. Follows the layer toggles and the time slider; status and mode come from the filters above. A system is not the same as a prefecture-level city: for example, all of Guangzhou Metro Line 7 counts toward the Guangzhou system.`,
     'stats-note-growth': 'Km of lines in operation at each year-end. Follows the map view and layer toggles; the status filter uses each line\'s current status and the mode filter its service type.',
     op: 'Operating', uc: 'Under Const. / Unused', pl: 'Planned', ab: 'Abandoned',
-    layers: 'Layers',
     'lyr-lines':             'Urban Rail Lines',
     'lyr-stations':          'Urban Rail Stations',
     'lyr-intercitylines':    'Regional Lines',
@@ -936,7 +1000,7 @@ const STRINGS = {
     svc: {
       'Metro Heavy Rail':'Heavy Metro (A/B)','Metro Express Heavy Rail':'Express Metro',
       'Metro Light Rail':'Light Metro','LRT':'Modern Tram','Streetcar':'Heritage Streetcar',
-      'BRT':'BRT','Interurban Rail':'Regional Line','APM':'Rubber-Tired Guided',
+      'Interurban Rail':'Regional Line','APM':'Rubber-Tired Guided',
       '旅游轨道':'Tourism Rail',
       'National Rail':'Conventional Rail','Regional Passenger Rail':'High-Speed Rail',
     },
@@ -1019,7 +1083,6 @@ const CITY_LINE_WEIGHT = {
   'LRT':                      1.5,
   'APM':                      1.5,
   'Streetcar':                1,
-  'BRT':                      1,
 };
 function cityLineWeight(serviceType) {
   return CITY_LINE_WEIGHT[serviceType] ?? 3;
@@ -1042,7 +1105,7 @@ function centerlineStyle(weight, offset) {
 }
 
 // Legend order of the metro / regional service types (codes only; names come from the ServiceType coded domain).
-const SVC_ORDER = ['Metro Heavy Rail', 'Metro Express Heavy Rail', 'Metro Light Rail', 'LRT', 'Streetcar', 'BRT', 'Interurban Rail', 'APM', '旅游轨道'];
+const SVC_ORDER = ['Metro Heavy Rail', 'Metro Express Heavy Rail', 'Metro Light Rail', 'LRT', 'Streetcar', 'Interurban Rail', 'APM', '旅游轨道'];
 
 // Coded-value names straight from the feature service's domains (HZ, 2026-12-25: no lookup tables in the code).
 // Falls back to the raw code when the layer isn't loaded yet or the field has no coded domain.
@@ -1071,14 +1134,13 @@ const SVC_COLOR = {
   'LRT':                      '#66CDAB',
   'Streetcar':                '#66CDAB',
   'APM':                      '#DF73FF',
-  'BRT':                      '#ca8a04',
   'Interurban Rail':          '#6677CD',
 };
 
 const SVC_CENTERLINE = { 'Interurban Rail': true };
 
 // Service types hidden by default (map and statistics); Reset restores this
-const SVC_DEFAULT_OFF = new Set(['BRT', 'Streetcar']);
+const SVC_DEFAULT_OFF = new Set(['Streetcar']);
 
 // National rail legend categories (HZ's Arcade logic, natSvcCategory / natCat): ServiceType code + regional-service state.
 // zh label = ServiceType domain name (follows renames in AGOL) + the map's own regional-service note.
@@ -1719,6 +1781,17 @@ const KEY_OF = new globalThis.Map(Object.entries(L).map(([k, l]) => [l, k]));
 
 // National-line drawing layers that stack with L.natlines (symbol layer drawing order, as in ArcGIS Pro).
 // Same source; no popups or hit-testing (clicks go to L.natlines); visibility follows L.natlines.
+// Rail only (HZ, 2026-12-30): BRT is left out of the metro lines and stations everywhere. definitionExpression covers
+// the drawing; queries with their own `where` don't pick it up, so the layers' query methods add the same condition.
+for (const [layer, field] of [[L.lines, 'ServiceType'], [L.stations, 'Service']]) {
+  const railOnly = `(${field} IS NULL OR ${field} <> 'BRT')`;
+  layer.definitionExpression = railOnly;
+  for (const m of ['queryFeatures', 'queryFeatureCount', 'queryObjectIds', 'queryExtent']) {
+    const run = layer[m].bind(layer);
+    layer[m] = (q = {}, opts) => run({ ...q, where: q.where ? `(${q.where}) AND ${railOnly}` : railOnly }, opts);
+  }
+}
+
 function natAux(title, definitionExpression) {
   return new FeatureLayer({ url: `${BASE}/4`, outFields: ['*'], popupEnabled: false, labelsVisible: false,
                             visible: false, minScale: 0, maxScale: 0, title, definitionExpression });
@@ -1744,22 +1817,56 @@ const view = new MapView({
   // Web Mercator and zoom levels set here, so the map doesn't wait for the imagery service to start
   spatialReference: { wkid: 102100 },
   constraints: { lods: TileInfo.create({ spatialReference: { wkid: 102100 }, numLODs: 24 }).lods, maxZoom: 18, rotationEnabled: false },
-  ui: { components: ['attribution', 'zoom'] },
+  ui: { components: ['attribution'] },
   popupEnabled: false,                            // our own popup is used instead (see openMapPopup)
 });
 
 view.ui.add(new ScaleBar({ view, unit: 'metric', style: 'line' }), 'bottom-left');
 
-function toggleSidebar() {
-  document.getElementById('sidebar').classList.toggle('collapsed');
+const sideTab = document.getElementById('sideTab');
+function setSidebar(open) {
+  document.getElementById('sidebar').classList.toggle('collapsed', !open);
+  sideTab.classList.toggle('closed', !open);
 }
-const sbBtn = document.createElement('button');
-sbBtn.className = 'sidebar-toggle';
-sbBtn.innerHTML = '☰';
-sbBtn.title = T('toggle-sidebar');
-sbBtn.setAttribute('data-i18n-title', 'toggle-sidebar');
-sbBtn.onclick = toggleSidebar;
-view.ui.add(sbBtn, { position: 'top-left', index: 2 });
+function toggleSidebar() {
+  setSidebar(document.getElementById('sidebar').classList.contains('collapsed'));
+}
+// Edge tab: drag to pull the panel in or out (it follows the pointer, then settles open or closed); a click toggles it
+{
+  const panel = document.getElementById('sidebar'), FULL = 272;
+  let drag = null, dragged = false;
+  sideTab.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    dragged = false;
+    drag = { x0: e.clientX, w0: panel.classList.contains('collapsed') ? 0 : FULL, x: e.clientX, t: e.timeStamp, v: 0, w: null };
+    sideTab.setPointerCapture(e.pointerId);
+  });
+  sideTab.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x0;
+    if (!dragged && Math.abs(dx) < 5) return;
+    dragged = true;
+    const dt = e.timeStamp - drag.t;
+    if (dt > 0) drag.v = (e.clientX - drag.x) / dt;               // px per ms, for a quick flick
+    drag.x = e.clientX; drag.t = e.timeStamp;
+    drag.w = Math.max(0, Math.min(FULL, drag.w0 + dx));
+    panel.classList.add('dragging');
+    panel.style.width = drag.w + 'px';
+  });
+  const end = e => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (!dragged) return;                                         // a plain click: handled below
+    const flick = e.timeStamp - d.t < 80 && Math.abs(d.v) > 0.5;
+    panel.classList.remove('dragging');
+    panel.offsetWidth;                                            // settle with the transition from where it was let go
+    panel.style.width = '';
+    setSidebar(e.type === 'pointercancel' ? d.w0 > 0 : flick ? d.v > 0 : d.w > FULL / 2);
+  };
+  sideTab.addEventListener('pointerup', end);
+  sideTab.addEventListener('pointercancel', end);
+  sideTab.addEventListener('click', () => { if (dragged) { dragged = false; return; } toggleSidebar(); });
+}
 // Time Series / 时间轴 shortcut on the map (HZ 2026-12-12). Hidden until a system is clicked in the
 // Metro / Regional statistics (zoomToSystem); the × on the time slider turns the mode off and hides it again.
 // The sidebar switch is always there too.
@@ -1780,9 +1887,7 @@ otdBtn.onclick = () => showLineOfDay();
 view.ui.add(otdBtn, { position: 'top-left', index: 4 });
 loadLineOfDay().catch(e => console.warn('line of the day failed', e));
 
-if (window.innerWidth <= 640) {
-  document.getElementById('sidebar').classList.add('collapsed');
-}
+if (window.innerWidth <= 640) setSidebar(false);
 
 const currentZoom = () => Math.round(view.zoom);
 
@@ -2338,19 +2443,19 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches;
     else if (Math.abs(v) > 0.4) open = v < 0;                      // flick
     else                      open = ((drag.open ? 0 : travel()) + dy) < travel() / 2;
     sheet.style.transition = ''; sheet.style.transform = '';
-    sheet.classList.toggle('collapsed', !open);
+    setSidebar(open);
     drag = null;
   };
   handle.addEventListener('pointerup', end);
   handle.addEventListener('pointercancel', end);
-  // keep zoom buttons / attribution clear of the peeking strip on phones
+  // keep the attribution clear of the peeking strip on phones
   const pad = () => { view.padding = { ...view.padding, bottom: isMobile() ? peek() : 0 }; };
   pad();
   window.matchMedia('(max-width: 640px)').addEventListener('change', pad);
 })();
 view.on('click', async e => {
   const sb = document.getElementById('sidebar');
-  if (isMobile() && !sb.classList.contains('collapsed')) { sb.classList.add('collapsed'); return; }
+  if (isMobile() && !sb.classList.contains('collapsed')) { setSidebar(false); return; }
   let hit = null;
   try {
     const res = await view.hitTest(e, { include: HIT_LAYERS.filter(l => l.loaded && l.visible) });
@@ -2669,25 +2774,14 @@ async function queryAll(layer, params) {
 const distinct = (layer, fields) =>
   queryAll(layer, { outFields: fields, returnDistinctValues: true, orderByFields: fields });
 
+// Lines per status, by name within a system (as in the statistics): a line drawn as several segments counts once.
+// A line with, say, an open section and one under construction counts once under each status.
 async function cityLineStatusCounts() {
-  const res = await L.lines.queryFeatures({
-    where: '1=1',
-    returnGeometry: false,
-    groupByFieldsForStatistics: ['Status'],
-    outStatistics: [{ statisticType: 'count', onStatisticField: L.lines.objectIdField, outStatisticFieldName: 'cnt' }],
-  });
-  const c = { op: 0, uc: 0, pl: 0, ab: 0 };
-  res.features.forEach(f => {
-    const a = f.attributes;
-    const status = a.Status ?? a.STATUS ?? a.status;
-    const n = a.cnt ?? a.CNT ?? 0;
-    const g = statusGroup(status);
-    if (g === '运营中') c.op += n;
-    else if (g === '建设中') c.uc += n;
-    else if (g === '规划中') c.pl += n;
-    else if (g === '已停工') c.ab += n;
-  });
-  return c;
+  const sf = findField(L.lines, 'SystemLocation');
+  const rows = await distinct(L.lines, ['Status', 'Name', sf].filter(Boolean));
+  const seen = { '运营中': new Set(), '建设中': new Set(), '规划中': new Set(), '已停工': new Set() };
+  rows.forEach(a => { if (a.Name) seen[statusGroup(a.Status)]?.add(`${sf ? a[sf] : ''}|${a.Name}`); });
+  return { op: seen['运营中'].size, uc: seen['建设中'].size, pl: seen['规划中'].size, ab: seen['已停工'].size };
 }
 
 // ═════════════════════════════════════════════════════════
@@ -2941,7 +3035,7 @@ async function loadLineOfDay() {
     for (const a of rows) {
       const name = a[nf];
       if (!name || /联络线/.test(name)) continue;
-      if (tf && SVC_DEFAULT_OFF.has(a[tf])) continue;   // no BRT or heritage streetcar (HZ, 2026-12-13)
+      if (tf && SVC_DEFAULT_OFF.has(a[tf])) continue;   // no heritage streetcar (HZ, 2026-12-13)
       const closed = cf ? toMs(a[cf]) : null;
       if ((closed != null && closed <= todayMs) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
       const t = toMs(a[of]);
@@ -3119,7 +3213,7 @@ function applyI18n() {
     : 'China Mainland Modernized Passenger Rail Network';
   tip.textContent = lang === 'zh'
     ? '暂不含部分普速客运线路'
-    : 'conventional passenger rail service is not currently included';
+    : 'conventional passenger rail service is partially included';
   searchInput.placeholder = T('placeholder');
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T(el.getAttribute('data-i18n')); });
   document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = T(el.getAttribute('data-i18n-title')); });
