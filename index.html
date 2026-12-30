@@ -597,8 +597,9 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-tip b { display: block; margin-bottom: 2px; }
 .stats-tip i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
 .stats-filters { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
-.stats-filters > div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.stats-flabel { font-size: 10px; color: var(--muted2); width: 40px; flex-shrink: 0; }
+.stats-filters > div { display: flex; gap: 6px; align-items: baseline; }
+.stats-fvals { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }   /* wrapped chips line up under the first one */
+.stats-flabel { font-size: 11px; font-weight: 700; color: var(--text); width: 40px; flex-shrink: 0; }
 .stats-chip {
   font-family: inherit; font-size: 11px; padding: 2px 8px; border-radius: 10px; cursor: pointer;
   background: transparent; border: 1px solid var(--border2); color: var(--muted2);
@@ -3618,8 +3619,8 @@ function statsFiltersHtml(data) {
   const modeList = [...modes].sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
   const chip = (kind, v, label, on) => `<button class="stats-chip ${on ? 'on' : ''}" data-kind="${kind}" data-v="${esc(v)}">${esc(label)}</button>`;
   return `<div class="stats-filters">
-    <div><span class="stats-flabel">${T('stats-f-status')}</span>${STATS_GROUPS.map(g => chip('status', g, groupLabel(g), statsStatusSel.has(g))).join('')}</div>
-    <div><span class="stats-flabel">${T('stats-f-mode')}</span>${modeList.map(m => chip('mode', m, modeLabel(m), statsModeSel ? statsModeSel.has(m) : modeDefault(m))).join('')}</div>
+    <div><span class="stats-flabel">${T('stats-f-status')}</span><span class="stats-fvals">${STATS_GROUPS.map(g => chip('status', g, groupLabel(g), statsStatusSel.has(g))).join('')}</span></div>
+    <div><span class="stats-flabel">${T('stats-f-mode')}</span><span class="stats-fvals">${modeList.map(m => chip('mode', m, modeLabel(m), statsModeSel ? statsModeSel.has(m) : modeDefault(m))).join('')}</span></div>
     ${speedRowHtml(data, chip)}
     <div><button class="stats-link" id="statsResetFilters">${T('stats-f-reset')}</button></div>
   </div>`;
@@ -3630,8 +3631,8 @@ function speedRowHtml(data, chip) {
   const speeds = new Set(filteredFeats(data, 'speed').filter(x => hasSpeed(x.layer)).map(x => speedOf(x.layer, x.a)));
   const lo = v => { const b = SPEED_BANDS.find(x => x.key === v); return b ? b.min : Number(v); };
   const list = [...speeds].sort((a, b) => (a === '') - (b === '') || lo(b) - lo(a) || a.localeCompare(b));
-  return `<div><span class="stats-flabel">${T('stats-f-speed')}</span>${list.map(v =>
-    chip('speed', v, v === '' ? T('stats-unknown') : (SPEED_BANDS.find(x => x.key === v)?.label ?? (isFinite(Number(v)) ? `${v} km/h` : v)), !statsSpeedSel || statsSpeedSel.has(v))).join('')}</div>`;
+  return `<div><span class="stats-flabel">${T('stats-f-speed')}</span><span class="stats-fvals">${list.map(v =>
+    chip('speed', v, v === '' ? T('stats-unknown') : (SPEED_BANDS.find(x => x.key === v)?.label ?? (isFinite(Number(v)) ? `${v} km/h` : v)), !statsSpeedSel || statsSpeedSel.has(v))).join('')}</span></div>`;
 }
 // 重置筛选: the statistics filters back to their defaults (scope, status, mode, design speed, chosen system).
 // Status is shared with the map's status toggles, so those return to their defaults too.
