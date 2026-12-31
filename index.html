@@ -3714,10 +3714,10 @@ function interlined(layer, a) {
 }
 // Connecting lines (联络线). Left out of the statistics altogether
 // (dropped in statsData: no km, no line, no row, no chip); statsKm also returns 0 for them as a safeguard.
-// National and metro lines: 联络线 in the Name or SegmentName. Regional lines: SegmentName only, since a regional
-// line can carry 联络线 in its own name and still be a passenger line (HZ, 2026-12-30: 机场联络线).
+// Marked by 联络线 in SegmentName. A line can carry 联络线 in its own Name and still be a passenger line that counts
+// (机场联络线, 淮萧联络线, 白龙联络线; HZ, 2026-12-31). Metro lines have no SegmentName, so there the Name decides.
 function linkName(layer, name) {
-  return layer !== L.intercitylines && typeof name === 'string' && name.includes('联络线');
+  return layer === L.lines && typeof name === 'string' && name.includes('联络线');
 }
 function isLink(layer, a) {
   const sn = fld(layer, 'SegmentName'), seg = sn ? a[sn] : null;
