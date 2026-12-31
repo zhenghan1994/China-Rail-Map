@@ -616,8 +616,11 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-table tr.sub-row td:first-child { padding-left: 18px; }
 .stats-table .pcounty { font-style: italic; }
 .stats-table tr.city-row:hover td { background: rgba(var(--hl),0.06); }
-.stats-table tr.city-detail td { text-align: left; white-space: normal; font-family: 'PingFang SC', 'Noto Sans SC', sans-serif;
-  font-size: 11px; color: var(--muted2); line-height: 1.7; padding: 4px 6px 8px 18px; }
+.stats-table th[data-col="lines"], .stats-table th[data-col="stns"] { white-space: nowrap; }
+.stats-table tr.line-row td { color: var(--muted2); border-bottom: none; padding-top: 2px; padding-bottom: 2px; }
+.stats-table tr.line-row td:first-child { white-space: normal; padding-left: 18px; }
+.stats-table tr:not(.line-row) + tr.line-row td { padding-top: 6px; }
+.stats-table tr.line-row:has(+ tr:not(.line-row)) td, .stats-table tr.line-row:last-child td { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .stats-line-link { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .stats-line-link:hover { color: var(--accent); text-decoration: underline; }
 .stats-lyr { font-size: 9px; color: var(--muted); margin-left: 6px; border: 1px solid var(--border2); border-radius: 3px; padding: 0 4px; }
@@ -3513,7 +3516,7 @@ async function statsData(set) {
       const layer = L[k];
       if (!ready[k] || !layer.loaded) { out[k] = []; continue; }
       const want = ['Name', 'Status', 'ServiceType', 'Service', 'Length',
-                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'CorridorSpeed', 'TopSpeed', 'SegmentName', 'OpenSeason', 'TrackNumber', 'TotalTrackNumber', 'Interlining'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
+                    'OpenDate', 'CloseDate', 'ConstructionStartDate', 'City', 'State', 'DesignSpeed', 'CorridorSpeed', 'TopSpeed', 'SegmentName', 'OpenSeason', 'TrackNumber', 'TotalTrackNumber', 'Interlining', 'line', '线路名'].map(n => fld(layer, n)).concat(cityField(layer)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = await queryAll(layer, { outFields: [layer.objectIdField, ...new Set(want)], ...area });
       // National Rail tab: stations typed 市域铁路 (Interurban Rail) have no national service, so they are not listed here
@@ -3532,7 +3535,7 @@ async function statsData(set) {
       const where = `${sys} IS NOT NULL AND ${sys} <> '' AND (${of} IS NOT NULL` +
                     (k === 'iuNatStns' && svc ? ` OR ${svc} = 'Interurban Rail')` : ')');
       const want = ['Name', 'SegmentName', 'Status', 'ServiceType', 'Service', 'Length', 'OpenDate', 'CloseDate', 'City',
-                    'TrackNumber', 'TotalTrackNumber', c.of, c.cf, 'SystemLocation'].map(n => fld(layer, n)).filter(Boolean);
+                    'TrackNumber', 'TotalTrackNumber', c.of, c.cf, 'SystemLocation', '线路名'].map(n => fld(layer, n)).filter(Boolean);
       const area = scopeAllFor(set) ? {} : { geometry: e, spatialRelationship: 'intersects' };
       out[k] = (await queryAll(layer, { where, outFields: [layer.objectIdField, ...new Set(want)], ...area }))
         .filter(a => k !== 'iuNatLines' || !isLink(layer, a))
@@ -3759,11 +3762,25 @@ async function zoomToStatsLine(k, name, group) {
   } catch (e) { if (e?.name !== 'AbortError') console.warn('zoom to line failed', e); }
 }
 
+// The line(s) a station belongs to, as named in the station data ("A|B" = on both)
+function stnLineNames(layer, a) {
+  const f = fld(layer, 'line') || fld(layer, '线路名'), v = f && a[f] ? String(a[f]).trim() : '';
+  return v ? [...new Set([v, ...v.split('|').map(x => x.trim())])].filter(Boolean) : [];
+}
+// Match those names to the lines in the same row: the same name, or the same name without its bracket part
+// (…12号线 = …12号线(南宝线)) when only one line fits. No other guessing: names that differ are for the data to settle.
+const noBracket = n => n.replace(/\s*[(（][^)）]*[)）]$/, '').trim();
+function lineMatcher(names) {
+  const byBase = new globalThis.Map();
+  names.forEach(n => byBase.set(noBracket(n), byBase.has(noBracket(n)) ? null : n));
+  return v => names.has(v) ? v : byBase.get(noBracket(v)) || null;
+}
+
 // Per system (SystemLocation), with a per-city (City) breakdown
 function cityAggregates(data) {
   const rows = new globalThis.Map();
   const blank = () => ({ km: {}, lines: new Set(), stns: new Set() });
-  const row = c => rows.get(c) || (rows.set(c, { city: c, ...blank(), layerOf: new globalThis.Map(), subs: new globalThis.Map() }), rows.get(c));
+  const row = c => rows.get(c) || (rows.set(c, { city: c, ...blank(), layerOf: new globalThis.Map(), lineKm: new globalThis.Map(), lineStns: new globalThis.Map(), subs: new globalThis.Map() }), rows.get(c));
   const sub = (r, c) => r.subs.get(c) || (r.subs.set(c, blank()), r.subs.get(c));
   for (const k of STATS_LINES) {
     if (!statsLayerOn(k)) continue;
@@ -3773,14 +3790,23 @@ function cityAggregates(data) {
       if (!statusOn(g) || !modeOn(a) || !speedOn(layer, a)) continue;
       const r = row(cityOf(layer, a)), sc = sub(r, byProv() ? r.city : subCityOf(layer, a)), km = statsKm(layer, k, a);
       r.km[g] = (r.km[g] || 0) + km;  sc.km[g] = (sc.km[g] || 0) + km;
-      if (a.Name) { r.lines.add(a.Name); sc.lines.add(a.Name); r.layerOf.set(a.Name, k); }
+      if (a.Name) { r.lines.add(a.Name); sc.lines.add(a.Name); r.layerOf.set(a.Name, k);
+        const lk = r.lineKm.get(a.Name) || (r.lineKm.set(a.Name, {}), r.lineKm.get(a.Name));
+        lk[g] = (lk[g] || 0) + km; }
     }
   }
+  const matchers = new globalThis.Map([...rows].map(([c, r]) => [c, lineMatcher(r.lines)]));
   for (const k of STATS_STNS) {
     if (!statsLayerOn(k)) continue;
     const layer = SL(k);
     for (const a of data[k] || []) {
       const g = statsGroupOf(k, a);
+      // Stations per line. A line no station names stays without a set (shown as —); one whose stations are all filtered out shows 0
+      const lr = rows.get(cityOf(layer, a)), counts = statusOn(g) && modeOn(a) && a.Name && !interlined(layer, a);
+      if (lr && matchers.has(lr.city)) for (const n of new Set(stnLineNames(layer, a).map(matchers.get(lr.city)).filter(Boolean))) {
+        if (!lr.lineStns.has(n)) lr.lineStns.set(n, new Set());
+        if (counts) lr.lineStns.get(n).add(a.Name);
+      }
       if (!statusOn(g) || !modeOn(a) || !speedOn(layer, a) || !a.Name || interlined(layer, a)) continue;
       const r = row(cityOf(layer, a));
       r.stns.add(a.Name); sub(r, byProv() ? r.city : subCityOf(layer, a)).stns.add(a.Name);
@@ -3791,7 +3817,7 @@ function cityAggregates(data) {
   return [...rows.values()].map(r => ({
     ...flat(r.city, r),
     lineSet: r.lines, stnSet: r.stns,
-    lineNames: [...r.lines].sort((x, y) => x.localeCompare(y, 'zh')).map(n => ({ n, k: r.layerOf.get(n) })),
+    lineNames: [...r.lines].sort((x, y) => x.localeCompare(y, 'zh')).map(n => ({ n, k: r.layerOf.get(n), km: r.lineKm.get(n), stns: r.lineStns.has(n) ? r.lineStns.get(n).size : null })),
     subs: r.subs.size > 1 ? [...r.subs.entries()].map(([c, x]) => flat(c, x)).sort((x, y) => y.km - x.km || y.stns - x.stns) : [],
   }));
 }
@@ -3837,7 +3863,7 @@ function renderCityStats(data) {
         <tr class="total"><td>${T('stats-total')} (${picking ? `${inTot.length}/${rows.length}` : rows.length})</td>${groups.map(g => `<td>${fmtKm(tot[g])}</td>`).join('')}<td>${fmtInt(tot.lines)}</td><td>${stn(tot.stns)}</td></tr>
         ${rows.map(r => `<tr class="city-row${rowCls(r)}" data-city="${esc(r.city)}" data-prov="${esc(rkey(r))}"><td><span class="stats-exp">${statsExpanded.has(r.city) ? '▾' : '▸'}</span> ${esc(r.city)}</td>${groups.map(g => `<td>${fmtKm(r[g])}</td>`).join('')}<td>${fmtInt(r.lines)}</td><td>${stn(r.stns)}</td></tr>` +
           r.subs.map(x => `<tr class="sub-row"><td>└ ${cityLabel(x.city)}</td>${groups.map(g => `<td>${fmtKm(x[g])}</td>`).join('')}<td>${fmtInt(x.lines)}</td><td>${stn(x.stns)}</td></tr>`).join('') +
-          (statsExpanded.has(r.city) ? `<tr class="city-detail"><td colspan="${groups.length + 3}">${r.lineNames.map(x => `<button class="stats-line-link" data-k="${esc(x.k)}" data-n="${esc(x.n)}" data-g="${esc(rkey(r))}">${esc(x.n)}</button>`).join('<br>') || '—'}</td></tr>` : '')).join('')}
+          (statsExpanded.has(r.city) ? r.lineNames.map(x => `<tr class="line-row"><td><button class="stats-line-link" data-k="${esc(x.k)}" data-n="${esc(x.n)}" data-g="${esc(rkey(r))}">${esc(x.n)}</button></td>${groups.map(g => `<td>${fmtKm(x.km[g] || 0)}</td>`).join('')}<td></td><td>${noStns || x.stns == null ? '—' : fmtInt(x.stns)}</td></tr>`).join('') : '')).join('')}
       </tbody>
     </table>
     <div class="stats-note">${(n => typeof n === 'function' ? n(T(statsSet.label)) : n)(T(byProv() ? 'stats-note-prov-all' : (statsScopeAll ? 'stats-note-city-all' : 'stats-note-city')))}${sharedNote()}${noStns ? ' ' + T('stats-note-speed-stns') : ''}<br>${T(byProv() ? 'stats-note-prov-pick' : 'stats-note-sys-pick')}</div>`;
