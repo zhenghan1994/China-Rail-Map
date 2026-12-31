@@ -1486,7 +1486,13 @@ function rgba(hex, a = 1) {
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(a * 255)];
 }
 
+// Zoomed far out: scale bar at 500 km or more (zoom 5 and below; the bar reads 200 km at zoom 6). Lines are drawn at
+// half width, and national lines under construction are left off the map (HZ, 2026-12-31). Statistics are unaffected.
+const FAR_ZOOM = 5, FAR_WIDTH = 0.5;
+const farOut = () => currentZoom() <= FAR_ZOOM;
+
 function stroke({ color, width, opacity = 1, dash = null, dashPt = false, offset = 0, butt = false, name }) {
+  if (farOut()) { width *= FAR_WIDTH; offset *= FAR_WIDTH; }
   const effects = [];
   // Offset the whole line first, then cut it into dashes, so every dash lies on one smooth offset path
   // (dashing first and offsetting each dash on its own made dashes look tilted; HZ 2026-12-18)
@@ -2006,7 +2012,7 @@ return g + '|' + sv($feature.ServiceType) + '|' + sv($feature.TrackNumber) + '|'
 function renderNatLines() {
   if (!meta.natCombos) return;
   const expr = `${arcBase()}${ARC_NAT}
-var VS = ${arr(visGroups())};
+var VS = ${arr(visGroups().filter(g => !(farOut() && g === '建设中')))};
 var VCAT = ${arr(visNatCats())};
 var g = eff();
 if (!Includes(VS, g)) { return null; }
@@ -2084,9 +2090,15 @@ function renderAll() {
 }
 
 // Station symbology depends on zoom (nat radius / interurban gate at z10, intercity 规划中 gate at z11)
-let zoomBucket = null;
+let zoomBucket = null, farBucket = null;
 reactiveUtils.watch(() => view.stationary && currentZoom(), () => {
   if (!view.stationary) return;
+  if (farOut() !== farBucket) {                      // line widths, and national lines under construction
+    farBucket = farOut();
+    if (ready.natlines) renderNatLines();
+    if (ready.intercitylines) renderIntercityLines();
+    if (ready.lines) renderCityLines();
+  }
   const z = currentZoom();
   const b = `${z >= 10}|${z >= 11}`;
   if (b !== zoomBucket) {
