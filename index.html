@@ -2884,7 +2884,7 @@ async function searchPlaces(q) {
     for (const a of rows) {
       if (timeT == null && sf && (isHidden({ Status: a[sf] }) || statusGroup(a[sf]) === '其他')) continue;
       const name = a[nf], grp = gf ? (a[gf] || '') : '';
-      if (!name || /联络线/.test(name)) continue;
+      if (!name || linkName(layer, name)) continue;
       const key = name + '|' + grp;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -3030,7 +3030,7 @@ async function loadLineOfDay() {
     // history per line
     const hist = new globalThis.Map();
     for (const a of rows) {
-      if (!a[nf] || /联络线/.test(a[nf])) continue;
+      if (!a[nf] || linkName(layer, a[nf])) continue;
       const k = otdBase(a[nf]) + '|' + (gf ? (a[gf] || '') : '');
       if (!hist.has(k)) hist.set(k, { opens: [], closes: [] });
       const h = hist.get(k), o = toMs(a[of]), c = cf ? toMs(a[cf]) : null;
@@ -3040,7 +3040,7 @@ async function loadLineOfDay() {
     // today's openings of lines still on the map
     for (const a of rows) {
       const name = a[nf];
-      if (!name || /联络线/.test(name)) continue;
+      if (!name || linkName(layer, name)) continue;
       if (tf && SVC_DEFAULT_OFF.has(a[tf])) continue;   // no heritage streetcar (HZ, 2026-12-13)
       const closed = cf ? toMs(a[cf]) : null;
       if ((closed != null && closed <= todayMs) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
@@ -3700,11 +3700,16 @@ function interlined(layer, a) {
   const f = fld(layer, 'Interlining');
   return !!f && a[f] != null && Number(a[f]) === 1;
 }
-// Connecting lines: Name or SegmentName is / contains 联络线. Left out of the statistics altogether
+// Connecting lines (联络线). Left out of the statistics altogether
 // (dropped in statsData: no km, no line, no row, no chip); statsKm also returns 0 for them as a safeguard.
+// National and metro lines: 联络线 in the Name or SegmentName. Regional lines: SegmentName only, since a regional
+// line can carry 联络线 in its own name and still be a passenger line (HZ, 2026-12-30: 机场联络线).
+function linkName(layer, name) {
+  return layer !== L.intercitylines && typeof name === 'string' && name.includes('联络线');
+}
 function isLink(layer, a) {
-  const sn = fld(layer, 'SegmentName');
-  return [a.Name, sn ? a[sn] : null].some(v => typeof v === 'string' && v.includes('联络线'));
+  const sn = fld(layer, 'SegmentName'), seg = sn ? a[sn] : null;
+  return linkName(layer, a.Name) || (typeof seg === 'string' && seg.includes('联络线'));
 }
 function statsKm(layer, k, a) {
   if (interlined(layer, a)) return 0;
