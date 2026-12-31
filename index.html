@@ -3030,7 +3030,7 @@ async function loadLineOfDay() {
     // history per line
     const hist = new globalThis.Map();
     for (const a of rows) {
-      if (!a[nf] || linkName(layer, a[nf])) continue;
+      if (!a[nf] || isLink(layer, a)) continue;          // connecting lines, by Name or SegmentName
       const k = otdBase(a[nf]) + '|' + (gf ? (a[gf] || '') : '');
       if (!hist.has(k)) hist.set(k, { opens: [], closes: [] });
       const h = hist.get(k), o = toMs(a[of]), c = cf ? toMs(a[cf]) : null;
@@ -3040,7 +3040,7 @@ async function loadLineOfDay() {
     // today's openings of lines still on the map
     for (const a of rows) {
       const name = a[nf];
-      if (!name || linkName(layer, name)) continue;
+      if (!name || isLink(layer, a)) continue;
       if (tf && SVC_DEFAULT_OFF.has(a[tf])) continue;   // no heritage streetcar (HZ, 2026-12-13)
       const closed = cf ? toMs(a[cf]) : null;
       if ((closed != null && closed <= todayMs) || (sf && isHidden({ Status: a[sf] }))) continue;   // closed since
