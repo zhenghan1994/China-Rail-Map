@@ -607,6 +607,7 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .stats-chip[hidden] { display: none; }
 .stats-chip.on { border-color: var(--accent); background: rgba(var(--hl),0.14); color: var(--text); }
 .stats-table tr.city-row { cursor: pointer; }
+.stats-table tr.city-row { user-select: none; -webkit-user-select: none; touch-action: manipulation; }   /* double-click zooms the map: no text selection, no page zoom */
 .stats-table tr.city-row .stats-exp { display: inline-block; padding: 0 3px; }
 .stats-table tr.city-row.dim td { opacity: 0.45; }
 .stats-table tr.city-row.picked td { background: rgba(var(--hl),0.14); }
@@ -891,7 +892,7 @@ const STRINGS = {
     'stats-set-metro': '城市轨道交通', 'stats-set-regional': '市域铁路',
     'stats-short-metro': '城市轨道', 'stats-short-regional': '市域铁路', 'stats-layer-off': '该图层已在侧栏关闭。',
     'stats-f-speed': '速度',
-    'stats-note-sys-pick': '点击系统可缩放至其线路；点击 ▸ 查看线路。',
+    'stats-note-sys-pick': '点击系统可展开或收起其线路；双击可缩放至该系统。',
     'stats-note-prov-pick': '点击省份可在地图上突出显示，并只统计所选省份的合计与增长趋势（再次点击取消）；点击 ▸ 查看线路。',
     'stats-shared': '国铁共线',
     'stats-note-nat-scope': '本图及统计中的国家铁路仅包括开行市郊列车或和谐号、复兴号动车组的线路。',
@@ -959,7 +960,7 @@ const STRINGS = {
     'stats-set-metro': 'Metro Rail', 'stats-set-regional': 'Regional Rail',
     'stats-short-metro': 'Metro Rail', 'stats-short-regional': 'Regional Rail', 'stats-layer-off': 'This layer is switched off in the side panel.',
     'stats-f-speed': 'Speed',
-    'stats-note-sys-pick': 'Click a system to zoom to its lines. Click ▸ to list its lines.',
+    'stats-note-sys-pick': 'Click a system to show or hide its lines. Double-click to zoom to it.',
     'stats-note-prov-pick': 'Click a province to highlight it on the map and count only the picked provinces in the total and the growth chart (click it again to clear). Click ▸ to list its lines.',
     'stats-shared': 'On national rail',
     'stats-note-nat-scope': 'National rail on this map and in these statistics covers only the regional rail, high-speed rail and higher-speed rail network: lines served by suburban trains or diesel or electric multiple units (DMU or EMU).',
@@ -3345,6 +3346,7 @@ let statsTab = 'city', statsSort = { col: '运营中', dir: -1 }, statsCity = ''
 // (there they count by their dates, through statusAt)
 const STATS_GROUPS = ['运营中', '建设中', '规划中', '已停工'];
 let statsExpanded = new Set();     // cities whose line list is open
+let lastRowClick = { c: null, t: 0 };   // to tell a double-click on a system row
 let statsStatusSel = null;          // Set of status groups; initialised from the map's status toggles on first open
 let statsScopeAll = true;          // true = whole layer (default), false = current map view only
 // National rail always counts the whole layer (no 当前视图 option): its network spans the country
@@ -3849,7 +3851,7 @@ function renderCityStats(data) {
   });
   statsBody.querySelectorAll('.stats-line-link').forEach(b => b.onclick = () => zoomToStatsLine(b.dataset.k, b.dataset.n, b.dataset.g));
   // ▸ opens the line list. Clicking anywhere else on the row: National Rail picks / unpicks the province;
-  // Metro / Regional zoom the map to the system's lines
+  // Metro / Regional open or close the line list; a double-click zooms the map to the system's lines (list left open)
   statsBody.querySelectorAll('tr.city-row').forEach(tr => tr.onclick = e => {
     if (byProv() && !e.target.closest('.stats-exp')) {
       const p = tr.dataset.prov;
@@ -3858,12 +3860,13 @@ function renderCityStats(data) {
       if (!was) statsProvSel.add(p);
       refreshNatMap();
       zoomToProvPicks();
-    } else if (!e.target.closest('.stats-exp')) {
-      zoomToSystem(tr.dataset.prov);
-      return;
     } else {
-      const c = tr.dataset.city;
-      statsExpanded.has(c) ? statsExpanded.delete(c) : statsExpanded.add(c);
+      const c = tr.dataset.city, now = performance.now();
+      // The first click redraws the table, so a dblclick event can't be relied on: time the two clicks instead
+      const dbl = !byProv() && !e.target.closest('.stats-exp') && lastRowClick.c === c && now - lastRowClick.t < 400;
+      lastRowClick = dbl ? { c: null, t: 0 } : { c, t: now };
+      if (dbl) { zoomToSystem(tr.dataset.prov); statsExpanded.add(c); }
+      else statsExpanded.has(c) ? statsExpanded.delete(c) : statsExpanded.add(c);
     }
     renderCityStats(data);
   });
