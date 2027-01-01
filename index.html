@@ -256,6 +256,8 @@ header {
 /* One text size for the whole side panel, that of the status labels (HZ, 2026-12-30) */
 .sidebar, .sidebar :is(span, div, button) { font-size: 12px; }
 .sidebar-scroll { overflow-y: auto; flex: 1; }
+/* What this map is not: under the legend, always in view (HZ, 2027-01-01) */
+.sidebar .map-note { flex: none; padding: 8px 16px; border-top: 1px solid var(--border); color: var(--muted2); line-height: 1.5; text-wrap: balance; }
 .sidebar-scroll::-webkit-scrollbar { width: 4px; }
 .sidebar-scroll::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
 
@@ -796,6 +798,8 @@ table.stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 
     </div>
 
+    <div class="map-note" data-i18n="map-note">本图并非配线图，仅为运营网络的简化示意图。</div>
+
     <div class="info-panel mobile-hidden">
       <div class="info-row"><span class="info-key" data-i18n="info-source">数据源</span><span class="info-val">ArcGIS</span></div>
       <div class="info-row"><span class="info-key" data-i18n="info-crs">坐标系</span><span class="info-val">EPSG:4326</span></div>
@@ -919,6 +923,7 @@ const STRINGS = {
     'lyr-natlines':          '国家铁路线',
     'lyr-natstations':       '国铁站点',
     'info-source': '数据源', 'info-crs': '坐标系', 'info-copy': '版权',
+    'map-note': '本图并非配线图，仅为运营网络的简化示意图。',
     'tag-city': '城轨', 'tag-nat': '国铁', 'tag-int': '市域', 'tag-sys': '系统', 'tag-prov': '省份',
     load0: '加载城市轨道交通线…',
     load1: (n) => `城轨线 ${n} 条，加载国铁线…`,
@@ -987,6 +992,7 @@ const STRINGS = {
     'lyr-natlines':          'National Rail Lines',
     'lyr-natstations':       'National Rail Stations',
     'info-source': 'Data Source', 'info-crs': 'CRS', 'info-copy': 'Copyright',
+    'map-note': 'This map is not a track map. It only displays a simplified schematic of the service network.',
     'tag-city': 'Urban', 'tag-nat': 'National', 'tag-int': 'Regional', 'tag-sys': 'System', 'tag-prov': 'Province',
     load0: 'Loading urban rail lines…',
     load1: (n) => `${n} urban lines, loading national rail…`,
