@@ -1158,6 +1158,9 @@ const NAT_SVC_DEFS = [
   { id: 'nr-iu',    code: 'National Rail',           color: '#FF7F7F', centerline: true,  iu: 'on', en: 'Conventional Rail (with regional service)' },
   { id: 'nr-iu-pl', code: 'National Rail',           color: '#FF7F7F', centerline: false, iu: 'pl', en: 'Conventional Rail (planned regional service)' },
 ];
+// Planned regional service has no legend row of its own (HZ, 2027-01-01): those lines go with the plain row of their type,
+// switch included. The popup still says so, and the map still draws their dashed white centreline.
+const natLegendId = id => id.replace(/-iu-pl$/, '');
 const NAT_IU_ZH = { '': '', on: ' (兼顾市域)', pl: ' (计划开行市域)' };
 function natDefLabel(d) { return lang === 'zh' ? svcNameZh(d.code) + NAT_IU_ZH[d.iu] : d.en; }
 
@@ -1175,7 +1178,7 @@ function natSvcCategory(p) {
 }
 
 function natServiceLabel(p) {
-  // Popup 类型: the line's legend category (same Arcade-equivalent logic), so popup and legend read alike
+  // Popup 类型: the line's category (same Arcade-equivalent logic); reads like the legend, plus planned regional service
   const d = NAT_SVC_DEFS.find(x => x.id === natSvcCategory(p));
   return d ? natDefLabel(d) : (Tsvc(p.ServiceType) || p.ServiceType);
 }
@@ -2742,7 +2745,8 @@ function buildServiceButtons(types) {
 function buildNatServiceButtons(present) {
   const grid = document.getElementById('natSvcGrid');
   grid.innerHTML = '';
-  NAT_SVC_DEFS.filter(d => present.has(d.id)).forEach(d => {
+  const rows = new Set([...present].map(natLegendId));
+  NAT_SVC_DEFS.filter(d => rows.has(d.id)).forEach(d => {
     const r = document.createElement('div');
     r.className = 'svc-row active';
     r.id = 'natsvc-' + d.id;
@@ -2753,8 +2757,9 @@ function buildNatServiceButtons(present) {
       </div>
       <span class="svc-label">${natDefLabel(d)}</span>`;
     r.onclick = () => {
-      visNatService[d.id] = !visNatService[d.id];
-      r.classList.toggle('active', visNatService[d.id]);
+      const on = !visNatService[d.id];
+      NAT_SVC_DEFS.forEach(x => { if (natLegendId(x.id) === d.id) visNatService[x.id] = on; });
+      r.classList.toggle('active', on);
       renderNatLines();
     };
     grid.appendChild(r);
